@@ -1,0 +1,9 @@
+{
+  "name": "menu-app",
+  "private": true,
+  "workspaces": ["apps/backend", "apps/admin"],
+  "scripts": {
+    "backend": "npm run start:dev -w apps/backend",
+    "admin": "npm run dev -w apps/admin"
+  }
+}
