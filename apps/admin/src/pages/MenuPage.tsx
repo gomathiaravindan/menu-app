@@ -3,7 +3,7 @@ import { api, todayIST, VoteSummary } from '../api';
 import { useApi } from './useApi';
 
 export function MenuPage({ onAuthError }: { onAuthError: () => void }) {
-  const [date, setDate] = useState(todayIST());
+  const [date, setDate] = useState(todayIST(1));
   const [items, setItems] = useState('');
   const [price, setPrice] = useState(100);
   const [saved, setSaved] = useState<string | null>(null);
@@ -42,6 +42,9 @@ export function MenuPage({ onAuthError }: { onAuthError: () => void }) {
     <div className="grid">
       <form className="card" onSubmit={save}>
         <h2>Post menu</h2>
+        <p className="muted">
+          Post tomorrow's menu between 5 and 6 PM. If it is missing at 6:05 PM you get a reminder.
+        </p>
         <label>
           Date
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -91,7 +94,7 @@ export function MenuPage({ onAuthError }: { onAuthError: () => void }) {
             <p className="big">{summary.yes.length} meals to prepare</p>
             <p className="muted">
               {summary.votingOpen
-                ? 'Voting is still open, the count can change.'
+                ? 'Voting is open until 10 PM the night before, so the count can still change.'
                 : 'Voting is closed. This is the final count.'}
             </p>
             <h3>Yes ({summary.yes.length})</h3>

@@ -62,8 +62,8 @@ export function MenuScreen({ onError }: { onError: (e: unknown) => void }) {
           <Text style={styles.muted}>
             {item.votingOpen
               ? item.myVote === null
-                ? 'Please mark yes or no before the cutoff.'
-                : 'You can change your answer until the cutoff.'
+                ? 'Please mark yes or no before 10 PM the night before.'
+                : 'You can change your answer until 10 PM the night before.'
               : 'Voting closed.'}
           </Text>
         </View>

@@ -33,8 +33,8 @@ export async function setUpReminders(): Promise<void> {
   await Notifications.cancelScheduledNotificationAsync(DAILY_REMINDER_ID).catch(() => undefined);
   await Notifications.scheduleNotificationAsync({
     identifier: DAILY_REMINDER_ID,
-    content: { title: 'Are you eating today?', body: "Open the app to mark yes or no for today's menu." },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 9, minute: 0 },
+    content: { title: 'Are you eating tomorrow?', body: "Mark yes or no for tomorrow's menu before 10 PM." },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 21, minute: 0 },
   });
 
   const extra = Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined;

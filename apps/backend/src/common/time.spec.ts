@@ -1,13 +1,18 @@
-import { isLastDayOfMonth, isVotingOpen, monthRange, zonedParts } from './time';
+import { addDays, formatTime, isLastDayOfMonth, isVotingOpen, monthRange, parseTime, zonedParts } from './time';
 
 describe('time helpers', () => {
-  it('converts UTC instants to IST date and hour', () => {
+  it('converts UTC instants to IST date and time', () => {
     // 2026-12-31 20:00 UTC is 2027-01-01 01:30 IST
     expect(zonedParts(new Date('2026-12-31T20:00:00Z'))).toEqual({
       date: '2027-01-01',
       month: '2027-01',
-      hour: 1,
+      time: '01:30',
     });
+  });
+
+  it('adds days across month and year ends', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
   });
 
   it('detects the last day of a month, including leap years', () => {
@@ -20,11 +25,21 @@ describe('time helpers', () => {
     expect(monthRange('2026-11')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 
-  it('closes voting at the cutoff hour in IST', () => {
-    // 04:00 UTC = 09:30 IST, 05:00 UTC = 10:30 IST
-    expect(isVotingOpen('2026-12-06', 10, new Date('2026-12-06T04:00:00Z'))).toBe(true);
-    expect(isVotingOpen('2026-12-06', 10, new Date('2026-12-06T05:00:00Z'))).toBe(false);
-    expect(isVotingOpen('2026-12-07', 10, new Date('2026-12-06T05:00:00Z'))).toBe(true);
-    expect(isVotingOpen('2026-12-05', 10, new Date('2026-12-06T04:00:00Z'))).toBe(false);
+  it('parses and formats times', () => {
+    expect(parseTime('18:05', '00:00')).toBe('18:05');
+    expect(parseTime('9:00', '00:00')).toBe('09:00');
+    expect(parseTime('25:00', '22:00')).toBe('22:00');
+    expect(parseTime(undefined, '22:00')).toBe('22:00');
+    expect(formatTime('22:00')).toBe('10:00 PM');
+    expect(formatTime('18:05')).toBe('6:05 PM');
+    expect(formatTime('00:30')).toBe('12:30 AM');
+  });
+
+  it("closes voting at 10 PM IST the night before the menu's day", () => {
+    // 16:00 UTC = 21:30 IST on the 6th, 16:30 UTC = 22:00 IST
+    expect(isVotingOpen('2026-12-07', '22:00', new Date('2026-12-06T16:00:00Z'))).toBe(true);
+    expect(isVotingOpen('2026-12-07', '22:00', new Date('2026-12-06T16:30:00Z'))).toBe(false);
+    expect(isVotingOpen('2026-12-08', '22:00', new Date('2026-12-06T16:30:00Z'))).toBe(true);
+    expect(isVotingOpen('2026-12-06', '22:00', new Date('2026-12-06T04:00:00Z'))).toBe(false);
   });
 });

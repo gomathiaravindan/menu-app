@@ -11,28 +11,33 @@ Three small apps in one repository:
 ## What each app does
 
 **Admin (web)**
-- **Menu**: post or edit the menu for today or any later day, with a price per meal. See the live vote count (yes / no / not voted) and the number of meals to prepare.
+- **Menu**: post or edit the menu for tomorrow (the default) or any later day, with a price per meal. See the live vote count (yes / no / not voted) and the number of meals to prepare.
 - **Customers**: onboard a customer (name, 10-digit phone, first password), reset a password, deactivate.
 - **Bills**: every customer's bill for any month (a running total until it is final), plus the month's most valuable customers.
 - **Reminders**: reminders the system sends you (see below), with an unread badge.
 
 **Customer (mobile)**
-- **Menu**: today's and upcoming menus, tap Yes or No. Answers can change until the daily cutoff.
-- **Reminders**: reminders from the kitchen system, plus a daily 9 AM reminder on the phone.
+- **Menu**: today's and upcoming menus, tap Yes or No. Answers can change until 10 PM the night before.
+- **Reminders**: reminders from the kitchen system, plus a daily 9 PM reminder on the phone.
 - **Bills**: one bill per month, shown from the last day of the month at 6 PM.
 
 ## Rules and their settings
 
 All times are India time (Asia/Kolkata). Each can be changed with an environment variable on the backend.
 
+Menus are posted the evening before the day they are for.
+
 | Rule | Default | Setting |
 |---|---|---|
-| Voting closes for a day's menu | 10:00 that day | `VOTE_CUTOFF_HOUR` |
-| Admin reminder if today's menu is not posted | 08:00 | `ADMIN_REMINDER_HOUR` |
-| Reminder to customers who have not voted today | 09:00 | `CUSTOMER_REMINDER_HOUR` |
-| Admin gets the final count to start cooking | at the cutoff | `VOTE_CUTOFF_HOUR` |
-| Bills are published (last day of the month) | 18:00 | `BILL_PUBLISH_HOUR` |
+| Admin posts tomorrow's menu | 5 to 6 PM (not enforced) | none |
+| Admin reminder if tomorrow's menu is not posted | 6:05 PM | `ADMIN_REMINDER_TIME` |
+| Reminder to customers who have not voted for tomorrow | 9:00 PM | `CUSTOMER_REMINDER_TIME` |
+| Voting closes for tomorrow's menu | 10:00 PM | `VOTE_CUTOFF_TIME` |
+| Admin gets the final count to plan cooking | 10:00 PM | `VOTE_CUTOFF_TIME` |
+| Bills are published (last day of the month) | 6:00 PM | `BILL_PUBLISH_TIME` |
 | Price of a meal when the admin leaves it blank | ₹100 | `DEFAULT_MEAL_PRICE` |
+
+Times are `HH:MM`, 24-hour, India time. The text shown in the two apps mentions 10 PM, so update it if you change the cutoff.
 
 - **Bill** = the sum of the price of every menu in the month the customer said Yes to.
 - **Valuable customers** = top 10 by meals taken in the month, then by amount.
@@ -62,7 +67,7 @@ On first start the backend creates the admin account from `ADMIN_PHONE` and `ADM
 
 ### Push notifications
 
-Reminders are always stored and shown inside both apps. The customer phone also schedules its own 9 AM reminder. For server-sent pushes (for example "your bill is ready"), create an EAS project (`npx eas init`), which adds `extra.eas.projectId` to `apps/mobile/app.json`; the app then registers itself for pushes after login.
+Reminders are always stored and shown inside both apps. The customer phone also schedules its own 9 PM reminder. For server-sent pushes (for example "your bill is ready"), create an EAS project (`npx eas init`), which adds `extra.eas.projectId` to `apps/mobile/app.json`; the app then registers itself for pushes after login.
 
 ## Checks
 

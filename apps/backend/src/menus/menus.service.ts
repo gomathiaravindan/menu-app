@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, MoreThanOrEqual, Repository } from 'typeorm';
 import { numberSetting } from '../common/config';
-import { isVotingOpen, zonedParts } from '../common/time';
+import { formatTime, isVotingOpen, parseTime, zonedParts } from '../common/time';
 import { Menu, User, UserRole, Vote } from '../entities';
 
 export interface VoteSummary {
@@ -29,8 +29,9 @@ export class MenusService {
     private readonly config: ConfigService,
   ) {}
 
-  get cutoffHour(): number {
-    return numberSetting(this.config, 'VOTE_CUTOFF_HOUR', 10);
+  /** Voting for a day's menu closes at this time (HH:MM, IST) the evening before. */
+  get cutoffTime(): string {
+    return parseTime(this.config.get<string>('VOTE_CUTOFF_TIME'), '22:00');
   }
 
   get defaultPrice(): number {
@@ -77,7 +78,7 @@ export class MenusService {
     const pick = (u: User): Pick<User, 'id' | 'name'> => ({ id: u.id, name: u.name });
     return {
       menu,
-      votingOpen: isVotingOpen(menu.date, this.cutoffHour),
+      votingOpen: isVotingOpen(menu.date, this.cutoffTime),
       yes: customers.filter((c) => byUser.get(c.id) === true).map(pick),
       no: customers.filter((c) => byUser.get(c.id) === false).map(pick),
       notVoted: customers.filter((c) => !byUser.has(c.id)).map(pick),
@@ -95,7 +96,7 @@ export class MenusService {
     const byMenu = new Map(votes.map((v) => [v.menuId, v.yes]));
     return menus.map((menu) => ({
       menu,
-      votingOpen: isVotingOpen(menu.date, this.cutoffHour),
+      votingOpen: isVotingOpen(menu.date, this.cutoffTime),
       myVote: byMenu.get(menu.id) ?? null,
     }));
   }
@@ -105,8 +106,8 @@ export class MenusService {
     if (!menu) {
       throw new NotFoundException('Menu not found');
     }
-    if (!isVotingOpen(menu.date, this.cutoffHour)) {
-      throw new BadRequestException(`Voting for this menu closed at ${this.cutoffHour}:00`);
+    if (!isVotingOpen(menu.date, this.cutoffTime)) {
+      throw new BadRequestException(`Voting for this menu closed at ${formatTime(this.cutoffTime)} the night before`);
     }
     await this.votes.upsert({ menuId, userId, yes }, ['menuId', 'userId']);
     return { menu, votingOpen: true, myVote: yes };

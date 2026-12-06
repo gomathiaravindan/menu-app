@@ -18,7 +18,7 @@ export function RemindersPage({ onAuthError, onRead }: { onAuthError: () => void
     <section className="card">
       <h2>Reminders</h2>
       <p className="muted">
-        You get a reminder when the day's menu is not posted, and the final count when voting closes.
+        You get a reminder at 6:05 PM if tomorrow's menu is not posted, and the final count at 10 PM when voting closes.
       </p>
       {error && <p className="error">{error}</p>}
       {data?.length === 0 && <p className="muted">No reminders yet.</p>}
