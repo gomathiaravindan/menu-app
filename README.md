@@ -48,6 +48,7 @@ Times are `HH:MM`, 24-hour, India time. The text shown in the two apps mentions 
 Needs Node 20+ and Docker (or any Postgres 14+).
 
 ```bash
+cp .env.example .env            # then set POSTGRES_PASSWORD
 docker compose up -d            # Postgres on localhost:5432
 npm install                     # installs backend + admin
 
