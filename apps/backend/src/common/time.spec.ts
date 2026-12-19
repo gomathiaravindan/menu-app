@@ -1,4 +1,4 @@
-import { addDays, formatTime, isLastDayOfMonth, isVotingOpen, monthRange, parseTime, zonedParts } from './time';
+import { addDays, formatTime, isLastDayOfMonth, isWeekend, isVotingOpen, monthRange, parseTime, zonedParts } from './time';
 
 describe('time helpers', () => {
   it('converts UTC instants to IST date and time', () => {
@@ -19,6 +19,13 @@ describe('time helpers', () => {
     expect(isLastDayOfMonth('2028-02-29')).toBe(true);
     expect(isLastDayOfMonth('2027-02-28')).toBe(true);
     expect(isLastDayOfMonth('2026-12-30')).toBe(false);
+  });
+
+  it('detects Saturdays and Sundays as weekends', () => {
+    expect(isWeekend('2026-12-19')).toBe(true);
+    expect(isWeekend('2026-12-20')).toBe(true);
+    expect(isWeekend('2026-12-14')).toBe(false);
+    expect(isWeekend('2026-12-18')).toBe(false);
   });
 
   it('builds month ranges', () => {

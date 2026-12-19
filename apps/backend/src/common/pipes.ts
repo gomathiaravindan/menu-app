@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
+import { MEAL_ORDER, MealType } from '../entities';
 
 @Injectable()
 export class ParseDatePipe implements PipeTransform<string, string> {
@@ -20,5 +21,15 @@ export class ParseMonthPipe implements PipeTransform<string | undefined, string 
       throw new BadRequestException('month must be YYYY-MM');
     }
     return value;
+  }
+}
+
+@Injectable()
+export class ParseMealPipe implements PipeTransform<string, MealType> {
+  transform(value: string): MealType {
+    if (!MEAL_ORDER.includes(value as MealType)) {
+      throw new BadRequestException('meal must be breakfast, lunch or dinner');
+    }
+    return value as MealType;
   }
 }

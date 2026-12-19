@@ -68,3 +68,9 @@ export function isVotingOpen(menuDate: string, cutoffTime: string, now: Date = n
   }
   return menuDate === tomorrow && time < cutoffTime;
 }
+
+/** True for Saturday and Sunday. No meals are served on weekends. */
+export function isWeekend(date: string): boolean {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 6;
+}

@@ -4,16 +4,17 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BillsService } from '../bills/bills.service';
-import { addDays, APP_TIME_ZONE, formatTime, isLastDayOfMonth, parseTime, zonedParts } from '../common/time';
+import { addDays, APP_TIME_ZONE, formatTime, isLastDayOfMonth, isWeekend, parseTime, zonedParts } from '../common/time';
 import { Menu, User, UserRole } from '../entities';
 import { MenusService } from '../menus/menus.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { customersMissingAVote, finalCountMessage, voteReminderMessage } from './messages';
 
 /**
  * Runs every minute and does whatever is due at that time (IST). Menus are for the next day:
- * - ADMIN_REMINDER_TIME (18:05): remind admins if tomorrow's menu is not posted
- * - CUSTOMER_REMINDER_TIME (21:00): remind customers who have not marked yes/no for tomorrow
- * - VOTE_CUTOFF_TIME (22:00): voting closes; send admins the final count for tomorrow
+ * - ADMIN_REMINDER_TIME (18:05): remind admins if no meal is posted for tomorrow (weekdays only)
+ * - CUSTOMER_REMINDER_TIME (21:00): remind customers who have not answered every meal posted for tomorrow
+ * - VOTE_CUTOFF_TIME (22:00): voting closes; send admins the final count for each of tomorrow's meals
  * - BILL_PUBLISH_TIME (18:00) on the last day of the month: publish bills
  */
 @Injectable()
@@ -57,35 +58,35 @@ export class RemindersService {
   }
 
   async remindAdminToPost(date: string): Promise<void> {
-    if (await this.menus.findByDate(date)) return;
+    if (isWeekend(date)) return;
+    if ((await this.menus.findForDate(date)).length > 0) return;
     await this.notifications.notify(
       await this.adminIds(),
       "Tomorrow's menu is not posted",
-      `Customers cannot vote until you post the menu for ${date}. Voting closes at ${formatTime(this.menus.cutoffTime)} tonight.`,
+      `Customers cannot vote until you post breakfast, lunch or dinner for ${date}. Voting closes at ${formatTime(this.menus.cutoffTime)} tonight.`,
     );
   }
 
-  async remindCustomersToVote(date: string): Promise<void> {
-    const menu = await this.menus.findByDate(date);
-    if (!menu) return;
-    const { notVoted } = await this.menus.voteSummary(date);
-    await this.notifications.notify(
-      notVoted.map((c) => c.id),
-      'Are you eating tomorrow?',
-      `Tomorrow's menu: ${menu.items}. Mark yes or no before ${formatTime(this.menus.cutoffTime)} tonight.`,
-    );
+  /**
+   * Reminds active customers who have not answered every meal posted for a date.
+   * Used at 9 PM for tomorrow, and when the admin presses "Send reminder". Returns how many were reminded.
+   */
+  async remindCustomersToVote(date: string): Promise<number> {
+    const { meals } = await this.menus.daySummary(date);
+    if (meals.length === 0) return 0;
+    const ids = customersMissingAVote(meals);
+    const tomorrow = addDays(zonedParts().date, 1);
+    const { title, body } = voteReminderMessage(date, tomorrow, meals, formatTime(this.menus.cutoffTime));
+    await this.notifications.notify(ids, title, body);
+    return ids.length;
   }
 
   async sendFinalCount(date: string): Promise<void> {
-    const menu = await this.menus.findByDate(date);
-    if (!menu || menu.finalCountSent) return;
-    const { yes, no, notVoted } = await this.menus.voteSummary(date);
-    await this.notifications.notify(
-      await this.adminIds(),
-      `Final count for ${date}: ${yes.length} meals`,
-      `${yes.length} yes, ${no.length} no, ${notVoted.length} did not vote. Yes: ${yes.map((p) => p.name).join(', ') || 'nobody'}.`,
-    );
-    await this.menuRepo.update({ id: menu.id }, { finalCountSent: true });
+    const { meals } = await this.menus.daySummary(date);
+    if (meals.length === 0 || meals.every((m) => m.menu.finalCountSent)) return;
+    const { title, body } = finalCountMessage(date, meals);
+    await this.notifications.notify(await this.adminIds(), title, body);
+    await this.menuRepo.update({ date }, { finalCountSent: true });
   }
 
   async publishBills(month: string): Promise<void> {
@@ -95,7 +96,7 @@ export class RemindersService {
       await this.notifications.notify(
         [bill.userId],
         `Your bill for ${month} is ready`,
-        `${bill.meals} meals, ₹${bill.amount}.`,
+        `${bill.meals} meals, ₹${bill.amount} in total. Thank you for eating with us this month!`,
       );
     }
     await this.notifications.notify(

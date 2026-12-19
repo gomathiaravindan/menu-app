@@ -22,10 +22,12 @@ import {
 } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { IsBoolean, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Matches, MinLength } from 'class-validator';
 import { Repository } from 'typeorm';
 import { Roles } from '../common/auth';
-import { User, UserRole } from '../entities';
+import { MEAL_ORDER, MealType, User, UserRole } from '../entities';
+import { ALL_MEALS, normalizeMeals } from '../subscriptions/rules';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 export class CreateCustomerDto {
   @ApiProperty({ example: 'Priya' })
@@ -41,6 +43,13 @@ export class CreateCustomerDto {
   @IsString()
   @MinLength(6)
   password: string;
+
+  @ApiPropertyOptional({ enum: MealType, isArray: true, description: 'Meals the customer subscribes to (default all three)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Choose at least one meal' })
+  @IsIn(MEAL_ORDER, { each: true })
+  meals?: MealType[];
 }
 
 export class UpdateCustomerDto extends PartialType(CreateCustomerDto) {
@@ -55,17 +64,21 @@ export class CustomerDto {
   @ApiProperty() name: string;
   @ApiProperty() phone: string;
   @ApiProperty() active: boolean;
+  @ApiProperty({ enum: MealType, isArray: true }) meals: MealType[];
   @ApiProperty() createdAt: Date;
 }
 
-const toDto = ({ id, name, phone, active, createdAt }: User): CustomerDto => ({ id, name, phone, active, createdAt });
+const toDto = ({ id, name, phone, active, meals, createdAt }: User): CustomerDto => ({ id, name, phone, active, meals, createdAt });
 
 @ApiTags('Admin: customers')
 @ApiBearerAuth()
 @Roles(UserRole.Admin)
 @Controller('admin/customers')
 export class CustomersController {
-  constructor(@InjectRepository(User) private readonly users: Repository<User>) {}
+  constructor(
+    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly subscriptions: SubscriptionsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List all customers' })
@@ -89,6 +102,7 @@ export class CustomersController {
         phone: dto.phone,
         passwordHash: await bcrypt.hash(dto.password, 10),
         role: UserRole.Customer,
+        meals: normalizeMeals(dto.meals ?? ALL_MEALS),
       }),
     );
     return toDto(user);
@@ -110,7 +124,8 @@ export class CustomersController {
     if (dto.phone !== undefined) changes.phone = dto.phone;
     if (dto.active !== undefined) changes.active = dto.active;
     if (dto.password !== undefined) changes.passwordHash = await bcrypt.hash(dto.password, 10);
-    await this.users.update({ id }, changes);
-    return toDto({ ...user, ...changes });
+    if (Object.keys(changes).length) await this.users.update({ id }, changes);
+    const meals = dto.meals !== undefined ? await this.subscriptions.set(id, dto.meals) : user.meals;
+    return toDto({ ...user, ...changes, meals });
   }
 }

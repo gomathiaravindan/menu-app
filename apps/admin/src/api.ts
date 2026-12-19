@@ -1,9 +1,15 @@
 const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 const TOKEN_KEY = 'menu-admin-token';
 
+export type Meal = 'breakfast' | 'lunch' | 'dinner';
+export const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner'];
+export const MEAL_LABEL: Record<Meal, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
+export const MEAL_ICON: Record<Meal, string> = { breakfast: '☕', lunch: '🍛', dinner: '🍲' };
+
 export interface Menu {
   id: string;
   date: string;
+  meal: Meal;
   items: string;
   price: number;
 }
@@ -11,18 +17,105 @@ export interface Person {
   id: string;
   name: string;
 }
-export interface VoteSummary {
+export type DishGroup = 'main' | 'curry' | 'side';
+export type Pricing = 'per_piece' | 'per_set' | 'fixed';
+/** Per-piece and per-set dishes are charged price × the count the customer enters. */
+export const chargedByCount = (p: Pricing): boolean => p === 'per_piece' || p === 'per_set';
+export const PRICING_LABEL: Record<Pricing, string> = { per_piece: 'Per piece', per_set: 'Per set', fixed: 'Fixed price' };
+export const GROUPS: Record<Meal, DishGroup[]> = {
+  breakfast: ['main', 'side'],
+  lunch: ['main', 'curry', 'side'],
+  dinner: ['main', 'side'],
+};
+export const groupLabel = (meal: Meal, group: DishGroup): string =>
+  group === 'main' ? (meal === 'lunch' ? 'Main dish (rice)' : 'Main dish') : group === 'curry' ? 'Curry' : 'Side dish';
+export const priceLabel = (d: { price: number; pricing: Pricing; setSize?: number | null }): string =>
+  d.pricing === 'per_piece'
+    ? `${rupees(d.price)} / piece`
+    : d.pricing === 'per_set'
+      ? `${rupees(d.price)} / set of ${d.setSize ?? 2}`
+      : rupees(d.price);
+/** "Poori 6 sets" / "Dosa 6" for count summaries. */
+export const countLabel = (i: { name: string; pricing: Pricing }, n: number): string =>
+  `${i.name} ${n}${i.pricing === 'per_set' ? (n === 1 ? ' set' : ' sets') : ''}`;
+
+export interface Dish {
+  id: string;
+  meal: Meal;
+  group: DishGroup;
+  name: string;
+  price: number;
+  pricing: Pricing;
+  /** Pieces in a set (per_set only) */
+  setSize: number | null;
+  countEnabled: boolean;
+  active: boolean;
+}
+export type DishInput = Omit<Dish, 'id' | 'active'>;
+export interface MenuItem {
+  id: string;
+  dishId: string | null;
+  name: string;
+  group: DishGroup;
+  price: number;
+  pricing: Pricing;
+  setSize: number | null;
+  countEnabled: boolean;
+}
+export interface YesPerson extends Person {
+  counts: Record<string, number>;
+  missing: boolean;
+}
+export interface MealSummary {
   menu: Menu;
-  votingOpen: boolean;
-  yes: Person[];
+  items: (MenuItem & { total: number })[];
+  yes: YesPerson[];
   no: Person[];
   notVoted: Person[];
+}
+export interface DaySummary {
+  date: string;
+  weekend: boolean;
+  votingOpen: boolean;
+  meals: MealSummary[];
+}
+export interface MonthMeal {
+  meal: Meal;
+  menuId: string;
+  items: string;
+  price: number;
+  yes: number;
+  no: number;
+  notVoted: number;
+  counts: { name: string; pricing: Pricing; total: number }[];
+}
+export interface MonthDay {
+  date: string;
+  weekend: boolean;
+  meals: MonthMeal[];
+}
+export interface BillDetails {
+  month: string;
+  meals: number;
+  amount: number;
+  days: {
+    date: string;
+    total: number;
+    meals: {
+      meal: Meal;
+      items: string;
+      price: number;
+      lines: { name: string; count: number | null; unitPrice: number; amount: number }[];
+    }[];
+  }[];
 }
 export interface Customer {
   id: string;
   name: string;
   phone: string;
   active: boolean;
+  /** Meals the customer subscribes to (only these are shown to them) */
+  meals: Meal[];
   createdAt: string;
 }
 export interface BillLine {
@@ -88,17 +181,27 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   login: (phone: string, password: string) => request<LoginResult>('POST', '/auth/login', { phone, password }),
-  menus: (from: string, to: string) => request<Menu[]>('GET', `/admin/menus?from=${from}&to=${to}`),
-  saveMenu: (date: string, items: string, price: number) =>
-    request<Menu>('PUT', `/admin/menus/${date}`, { items, price }),
-  deleteMenu: (date: string) => request<void>('DELETE', `/admin/menus/${date}`),
-  votes: (date: string) => request<VoteSummary>('GET', `/admin/menus/${date}/votes`),
+  month: (month: string) => request<MonthDay[]>('GET', `/admin/menus/month?month=${month}`),
+  saveMeal: (date: string, meal: Meal, dishIds: string[]) =>
+    request<Menu>('PUT', `/admin/menus/${date}/${meal}`, { dishIds }),
+  dishes: () => request<Dish[]>('GET', '/admin/dishes'),
+  addDish: (dish: DishInput) => request<Dish>('POST', '/admin/dishes', dish),
+  updateDish: (id: string, changes: Partial<DishInput & { active: boolean }>) =>
+    request<Dish>('PATCH', `/admin/dishes/${id}`, changes),
+  deleteMeal: (date: string, meal: Meal) => request<void>('DELETE', `/admin/menus/${date}/${meal}`),
+  day: (date: string) => request<DaySummary>('GET', `/admin/menus/${date}/votes`),
+  remind: (date: string) => request<{ sent: number }>('POST', `/admin/menus/${date}/remind`),
   customers: () => request<Customer[]>('GET', '/admin/customers'),
-  addCustomer: (name: string, phone: string, password: string) =>
-    request<Customer>('POST', '/admin/customers', { name, phone, password }),
-  updateCustomer: (id: string, changes: Partial<{ name: string; phone: string; password: string; active: boolean }>) =>
+  addCustomer: (name: string, phone: string, password: string, meals: Meal[]) =>
+    request<Customer>('POST', '/admin/customers', { name, phone, password, meals }),
+  updateCustomer: (
+    id: string,
+    changes: Partial<{ name: string; phone: string; password: string; active: boolean; meals: Meal[] }>,
+  ) =>
     request<Customer>('PATCH', `/admin/customers/${id}`, changes),
   bills: (month: string) => request<MonthBills>('GET', `/admin/bills?month=${month}`),
+  billDetails: (userId: string, month: string) =>
+    request<BillDetails>('GET', `/admin/bills/${userId}/details?month=${month}`),
   topCustomers: (month: string) => request<TopCustomer[]>('GET', `/admin/top-customers?month=${month}`),
   reminders: () => request<Reminder[]>('GET', '/notifications'),
   markRead: (id: string) => request<void>('POST', `/notifications/${id}/read`),
@@ -111,3 +214,10 @@ export function todayIST(offsetDays = 0): string {
 }
 
 export const rupees = (n: number): string => `₹${n.toLocaleString('en-IN')}`;
+
+/** "2026-12-15" -> "Tue 15 Dec" */
+export const shortDate = (date: string): string =>
+  new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** True for Saturday and Sunday. No meals on weekends. */
+export const isWeekend = (date: string): boolean => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());

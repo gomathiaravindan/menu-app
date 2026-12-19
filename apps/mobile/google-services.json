@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "193941935989",
+    "project_id": "parvathi-s-kitchen",
+    "storage_bucket": "parvathi-s-kitchen.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:193941935989:android:d1e228ef9ca9c9af2c253c",
+        "android_client_info": {
+          "package_name": "com.parvathiskitchen.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAzpbxnTKW_3DnHi4CiVGBa-m8e3NTk5AM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

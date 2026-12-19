@@ -1,16 +1,36 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-import { api, MyMenu, prettyDate, rupees } from '../api';
-import { styles } from '../styles';
+import {
+  api,
+  chargedByCount,
+  Counts,
+  GROUPS,
+  groupLabel,
+  MEAL_ICON,
+  MEAL_LABEL,
+  mealTotal,
+  MenuItem,
+  missingCounts,
+  MyDay,
+  MyMeal,
+  prettyDate,
+  rupees,
+} from '../api';
+import { syncVoteReminders } from '../notifications';
+import { mealColor, styles } from '../styles';
+
+const MAX_COUNT = 50;
 
 export function MenuScreen({ onError }: { onError: (e: unknown) => void }) {
-  const [menus, setMenus] = useState<MyMenu[]>([]);
+  const [days, setDays] = useState<MyDay[]>([]);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setMenus(await api.menus());
+      const loaded = await api.menus();
+      setDays(loaded);
+      void syncVoteReminders(loaded);
     } catch (e) {
       onError(e);
     } finally {
@@ -22,10 +42,19 @@ export function MenuScreen({ onError }: { onError: (e: unknown) => void }) {
     void load();
   }, [load]);
 
-  const vote = async (item: MyMenu, yes: boolean) => {
+  const vote = async (meal: MyMeal, yes: boolean, counts: Counts) => {
     try {
-      const updated = await api.vote(item.menu.id, yes);
-      setMenus((list) => list.map((m) => (m.menu.id === updated.menu.id ? updated : m)));
+      const updated = await api.vote(meal.menu.id, yes, counts);
+      setDays((list) => {
+        const next = list.map((d) => ({
+          ...d,
+          meals: d.meals.map((m) =>
+            m.menu.id === updated.menu.id ? { ...m, myVote: updated.myVote, myCounts: updated.myCounts } : m,
+          ),
+        }));
+        void syncVoteReminders(next);
+        return next;
+      });
     } catch (e) {
       onError(e);
     }
@@ -33,41 +62,145 @@ export function MenuScreen({ onError }: { onError: (e: unknown) => void }) {
 
   return (
     <FlatList
-      data={menus}
-      keyExtractor={(m) => m.menu.id}
+      data={days}
+      keyExtractor={(d) => d.date}
       contentContainerStyle={styles.list}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
       ListEmptyComponent={<Text style={styles.muted}>No menu posted yet. Pull down to refresh.</Text>}
-      renderItem={({ item }) => (
+      renderItem={({ item: day }) => (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>{prettyDate(item.menu.date)}</Text>
-          <Text style={styles.body}>{item.menu.items}</Text>
-          <Text style={styles.muted}>{rupees(item.menu.price)} per meal</Text>
-          <View style={styles.row}>
-            <Pressable
-              style={[styles.choice, item.myVote === true && styles.choiceYes]}
-              disabled={!item.votingOpen}
-              onPress={() => vote(item, true)}
-            >
-              <Text style={[styles.choiceText, item.myVote === true && styles.choiceTextOn]}>Yes</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.choice, item.myVote === false && styles.choiceNo]}
-              disabled={!item.votingOpen}
-              onPress={() => vote(item, false)}
-            >
-              <Text style={[styles.choiceText, item.myVote === false && styles.choiceTextOn]}>No</Text>
-            </Pressable>
-          </View>
+          <Text style={styles.cardTitle}>{prettyDate(day.date)}</Text>
+          {day.meals.map((m) => (
+            <MealCard key={m.menu.id} meal={m} open={day.votingOpen} onVote={vote} />
+          ))}
           <Text style={styles.muted}>
-            {item.votingOpen
-              ? item.myVote === null
-                ? 'Please mark yes or no before 10 PM the night before.'
-                : 'You can change your answer until 10 PM the night before.'
-              : 'Voting closed.'}
+            {!day.votingOpen
+              ? 'Answers for this day closed at 10 PM the night before.'
+              : day.meals.some((m) => m.myVote === null)
+                ? 'Please mark yes or no for each meal before 10 PM the night before.'
+                : 'You can change your answers until 10 PM the night before.'}
           </Text>
         </View>
       )}
     />
+  );
+}
+
+function MealCard({
+  meal,
+  open,
+  onVote,
+}: {
+  meal: MyMeal;
+  open: boolean;
+  onVote: (meal: MyMeal, yes: boolean, counts: Counts) => Promise<void>;
+}) {
+  // Counts start blank (or at what the customer saved) so nobody orders by accident.
+  const savedKey = JSON.stringify(meal.myCounts);
+  const [counts, setCounts] = useState<Counts>(meal.myCounts);
+  useEffect(() => setCounts(meal.myCounts), [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const counted = meal.items.some((i) => i.countEnabled);
+  const missing = missingCounts(meal.items, counts);
+  const changed = JSON.stringify(counts) !== savedKey;
+  const total = mealTotal(meal.items, counts, meal.menu.price);
+  const hasPerPiece = meal.items.some((i) => chargedByCount(i.pricing));
+
+  const step = (item: MenuItem, by: number) =>
+    setCounts((c) => {
+      const current = c[item.id];
+      const next = current === undefined ? Math.max(0, by) : Math.min(MAX_COUNT, Math.max(0, current + by));
+      return { ...c, [item.id]: next };
+    });
+
+  return (
+    <View style={[styles.meal, { borderLeftColor: mealColor[meal.menu.meal] }]}>
+      <View style={styles.mealHeader}>
+        <Text style={styles.mealName}>
+          {MEAL_ICON[meal.menu.meal]} {MEAL_LABEL[meal.menu.meal]}
+        </Text>
+        {!open && <Text style={styles.closedBadge}>🔒 Closed</Text>}
+        <Text style={styles.price}>
+          {hasPerPiece && missing.length > 0 ? `${rupees(total)}+` : rupees(total)}
+        </Text>
+      </View>
+
+      {meal.items.length === 0 ? (
+        <Text style={styles.body}>{meal.menu.items}</Text>
+      ) : (
+        GROUPS[meal.menu.meal].map((group) => {
+          const items = meal.items.filter((i) => i.group === group);
+          if (items.length === 0) return null;
+          return (
+            <View key={group}>
+              <Text style={styles.groupTitle}>{groupLabel(meal.menu.meal, group)}</Text>
+              {items.map((item) => (
+                <View key={item.id} style={styles.dishRow}>
+                  <Text style={styles.dishName}>
+                    {item.name}
+                    {item.pricing === 'per_set' && (
+                      <Text style={styles.muted}> · set of {item.setSize ?? 2}</Text>
+                    )}
+                    {item.pricing === 'fixed' && item.group !== 'side' && <Text style={styles.muted}> {rupees(item.price)}</Text>}
+                  </Text>
+                  {item.countEnabled && (
+                    <View style={styles.stepper}>
+                      <Pressable style={styles.stepBtn} disabled={!open} onPress={() => step(item, -1)}>
+                        <Text style={styles.stepBtnText}>−</Text>
+                      </Pressable>
+                      <Text style={[styles.stepValue, counts[item.id] === undefined && styles.stepBlank]}>
+                        {counts[item.id] ?? '?'}
+                      </Text>
+                      <Pressable style={styles.stepBtn} disabled={!open} onPress={() => step(item, 1)}>
+                        <Text style={styles.stepBtnText}>+</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              ))}
+            </View>
+          );
+        })
+      )}
+
+      {open && counted && missing.length > 0 && (
+        <Text style={styles.warn}>How many? Set a count for: {missing.join(', ')}</Text>
+      )}
+
+      <View style={styles.row}>
+        <Pressable
+          style={[
+            styles.choice,
+            meal.myVote === true && styles.choiceYes,
+            (!open || missing.length > 0) && meal.myVote !== true && styles.choiceDisabled,
+          ]}
+          disabled={!open || missing.length > 0}
+          onPress={() => onVote(meal, true, counts)}
+        >
+          <Text style={[styles.choiceText, meal.myVote === true && styles.choiceTextOn]}>Yes</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.choice, meal.myVote === false && styles.choiceNo, !open && meal.myVote !== false && styles.choiceDisabled]}
+          disabled={!open}
+          onPress={() => onVote(meal, false, {})}
+        >
+          <Text style={[styles.choiceText, meal.myVote === false && styles.choiceTextOn]}>No</Text>
+        </Pressable>
+      </View>
+
+      {!open && (
+        <Text style={styles.muted}>
+          {meal.myVote === null
+            ? 'Voting closed at 10 PM last night. You did not answer this meal.'
+            : `Voting closed. You said ${meal.myVote ? 'yes' : 'no'}.`}
+        </Text>
+      )}
+
+      {open && meal.myVote === true && changed && missing.length === 0 && (
+        <Pressable style={styles.saveCounts} onPress={() => onVote(meal, true, counts)}>
+          <Text style={styles.buttonText}>Save counts</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }

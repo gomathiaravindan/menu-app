@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { api, setToken } from '../api';
+import chef from '../assets/chef.png';
 
 export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [phone, setPhone] = useState('');
@@ -23,7 +24,12 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
 
   return (
     <form className="card login" onSubmit={submit}>
-      <h1>Menu Admin</h1>
+      <div className="login-chef">
+        <img className="chef-img" src={chef} alt="Parvathi's Kitchen chef" width={200} height={200} />
+      </div>
+      <h1>Parvathi's Kitchen</h1>
+      <p className="eyebrow">Admin</p>
+      <p className="muted">Plan today's cooking, see who's eating, and send bills.</p>
       <label>
         Phone
         <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="numeric" />

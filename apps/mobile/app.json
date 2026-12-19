@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Daily Menu",
+    "name": "Parvathi's Kitchen",
     "slug": "daily-menu",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.example.dailymenu"
+      "bundleIdentifier": "com.parvathiskitchen.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,13 +18,20 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.example.dailymenu"
+      "package": "com.parvathiskitchen.app",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-notifications"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "31cb1f41-32b3-4944-bd4d-9d70c71313cc"
+      }
+    },
+    "owner": "gomathiaravindan"
   }
 }

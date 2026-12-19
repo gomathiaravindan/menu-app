@@ -10,15 +10,19 @@ import { AdminBillsController } from './bills/admin-bills.controller';
 import { BillsService } from './bills/bills.service';
 import { AuthGuard } from './common/auth';
 import { CustomersController } from './customers/customers.controller';
-import { Bill, Menu, Notification, User, Vote } from './entities';
+import { Bill, Dish, Menu, MenuItem, Notification, User, Vote, VoteCount } from './entities';
 import { MeController } from './me/me.controller';
 import { MenusController } from './menus/menus.controller';
+import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { MenusService } from './menus/menus.service';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
 import { RemindersService } from './reminders/reminders.service';
+import { AdminRemindersController } from './reminders/admin-reminders.controller';
+import { DishesController } from './dishes/dishes.controller';
+import { DishesService } from './dishes/dishes.service';
 
-const entities = [Bill, Menu, Notification, User, Vote];
+const entities = [Bill, Dish, Menu, MenuItem, Notification, User, Vote, VoteCount];
 
 @Module({
   imports: [
@@ -50,14 +54,18 @@ const entities = [Bill, Menu, Notification, User, Vote];
     AdminBillsController,
     MeController,
     NotificationsController,
+    AdminRemindersController,
+    DishesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     AuthService,
     MenusService,
+    SubscriptionsService,
     BillsService,
     NotificationsService,
     RemindersService,
+    DishesService,
   ],
 })
 export class AppModule {}

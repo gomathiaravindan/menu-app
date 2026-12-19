@@ -1,18 +1,91 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+/**
+ * Where the backend is. A build sets EXPO_PUBLIC_API_URL. While testing with Expo Go it is left
+ * unset, and the app uses the same computer that served the app (port 3000), so it keeps working
+ * when the Mac's Wi-Fi address changes.
+ */
+function backendUrl(): string {
+  if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
+  const devHost = Constants.expoConfig?.hostUri?.split(':')[0];
+  return devHost ? `http://${devHost}:3000` : 'http://localhost:3000';
+}
+
+const BASE_URL = backendUrl();
 const TOKEN_KEY = 'menu-token';
+
+export type Meal = 'breakfast' | 'lunch' | 'dinner';
+export const MEAL_LABEL: Record<Meal, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
+export const MEAL_ICON: Record<Meal, string> = { breakfast: '☕', lunch: '🍛', dinner: '🍲' };
 
 export interface Menu {
   id: string;
   date: string;
+  meal: Meal;
   items: string;
   price: number;
 }
-export interface MyMenu {
+export type DishGroup = 'main' | 'curry' | 'side';
+export type Pricing = 'per_piece' | 'per_set' | 'fixed';
+/** Per-piece and per-set dishes are charged price × the count the customer enters. */
+export const chargedByCount = (p: Pricing): boolean => p === 'per_piece' || p === 'per_set';
+export const GROUPS: Record<Meal, DishGroup[]> = {
+  breakfast: ['main', 'side'],
+  lunch: ['main', 'curry', 'side'],
+  dinner: ['main', 'side'],
+};
+export function groupLabel(meal: Meal, group: DishGroup): string {
+  if (group === 'main') return meal === 'lunch' ? 'Main dish (rice)' : 'Main dish';
+  return group === 'curry' ? 'Curry' : 'Side dish';
+}
+export interface MenuItem {
+  id: string;
+  dishId: string | null;
+  name: string;
+  group: DishGroup;
+  price: number;
+  pricing: Pricing;
+  /** Pieces in a set, for per_set dishes */
+  setSize: number | null;
+  countEnabled: boolean;
+}
+/** menuItemId -> how many */
+export type Counts = Record<string, number>;
+export interface MyMeal {
   menu: Menu;
-  votingOpen: boolean;
+  items: MenuItem[];
   myVote: boolean | null;
+  myCounts: Counts;
+}
+/** What a meal costs with these counts: fixed dishes once, per-piece dishes × count. */
+export function mealTotal(items: MenuItem[], counts: Counts, fallback: number): number {
+  if (items.length === 0) return fallback;
+  return items.reduce((sum, i) => sum + (chargedByCount(i.pricing) ? i.price * (counts[i.id] ?? 0) : i.price), 0);
+}
+/** Names of counted dishes with no number yet. */
+export function missingCounts(items: MenuItem[], counts: Counts): string[] {
+  return items.filter((i) => i.countEnabled && counts[i.id] === undefined).map((i) => i.name);
+}
+export interface MyDay {
+  date: string;
+  votingOpen: boolean;
+  meals: MyMeal[];
+}
+export interface BillDetails {
+  month: string;
+  meals: number;
+  amount: number;
+  days: {
+    date: string;
+    total: number;
+    meals: {
+      meal: Meal;
+      items: string;
+      price: number;
+      lines: { name: string; count: number | null; unitPrice: number; amount: number }[];
+    }[];
+  }[];
 }
 export interface Bill {
   month: string;
@@ -27,6 +100,14 @@ export interface Reminder {
   read: boolean;
   createdAt: string;
 }
+export interface Profile {
+  name: string;
+  phone: string;
+  memberSince: string;
+  /** Meals I subscribe to: only these appear on my Menu tab */
+  meals: Meal[];
+}
+export const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner'];
 export interface LoginResult {
   accessToken: string;
   user: { id: string; name: string; role: 'admin' | 'customer' };
@@ -73,9 +154,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   login: (phone: string, password: string) => request<LoginResult>('POST', '/auth/login', { phone, password }),
-  menus: () => request<MyMenu[]>('GET', '/me/menus'),
-  vote: (menuId: string, yes: boolean) => request<MyMenu>('PUT', `/me/menus/${menuId}/vote`, { yes }),
+  menus: () => request<MyDay[]>('GET', '/me/menus'),
+  vote: (menuId: string, yes: boolean, counts?: Counts) =>
+    request<MyMeal & { votingOpen: boolean }>('PUT', `/me/menus/${menuId}/vote`, yes ? { yes, counts: counts ?? {} } : { yes }),
+  profile: () => request<Profile>('GET', '/me/profile'),
+  setMeals: (meals: Meal[]) => request<{ meals: Meal[] }>('PUT', '/me/meals', { meals }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>('POST', '/auth/change-password', { currentPassword, newPassword }),
   bills: () => request<Bill[]>('GET', '/me/bills'),
+  billDetails: (month: string) => request<BillDetails>('GET', `/me/bills/${month}/details`),
   reminders: () => request<Reminder[]>('GET', '/notifications'),
   markRead: (id: string) => request<void>('POST', `/notifications/${id}/read`),
   setPushToken: (pushToken: string | null) => request<void>('PUT', '/notifications/push-token', { pushToken }),
@@ -89,4 +176,10 @@ export function prettyDate(date: string): string {
 
 export function prettyMonth(month: string): string {
   return new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
+/** The current month (YYYY-MM) in India. */
+export function currentMonthIST(): string {
+  // India is UTC+5:30 all year (no daylight saving).
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
 }

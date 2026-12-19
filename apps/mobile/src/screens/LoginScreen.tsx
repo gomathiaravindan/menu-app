@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { api, saveToken } from '../api';
-import { styles } from '../styles';
+import { colors, styles } from '../styles';
 
 export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [phone, setPhone] = useState('');
@@ -25,10 +25,14 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
 
   return (
     <View style={[styles.screen, styles.center]}>
-      <Text style={styles.title}>Daily Menu</Text>
-      <Text style={styles.muted}>Log in with the phone number you gave the kitchen.</Text>
+      <Text style={styles.hero}>👩‍🍳</Text>
+      <Text style={[styles.title, { textAlign: 'center' }]}>Parvathi's Kitchen</Text>
+      <Text style={[styles.muted, { textAlign: 'center', marginBottom: 12 }]}>
+        Home-cooked meals, every weekday. Log in with the phone number you gave the kitchen.
+      </Text>
       <TextInput
         style={styles.input}
+        placeholderTextColor={colors.muted}
         placeholder="Phone number"
         keyboardType="number-pad"
         value={phone}
@@ -36,6 +40,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
       />
       <TextInput
         style={styles.input}
+        placeholderTextColor={colors.muted}
         placeholder="Password"
         secureTextEntry
         value={password}

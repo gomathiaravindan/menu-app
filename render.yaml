@@ -1,0 +1,28 @@
+# Render Blueprint for the Parvathi's Kitchen backend (NestJS). The admin site and the app point at
+# this service's https://<name>.onrender.com address. Secrets marked sync: false are asked for in Render.
+services:
+  - type: web
+    name: parvathis-kitchen-api
+    runtime: node
+    region: singapore
+    # free sleeps after 15 idle minutes, which pauses the scheduled reminders: use "starter" to stay on,
+    # or keep free and ping /docs every 10 minutes (e.g. cron-job.org).
+    plan: free
+    buildCommand: npm ci && npm run build -w apps/backend
+    startCommand: npm run start -w apps/backend
+    healthCheckPath: /docs
+    envVars:
+      - key: DATABASE_URL # Supabase session pooler URI (the same value as apps/backend/.env)
+        sync: false
+      - key: JWT_SECRET # random, made by Render; everyone logs in once again after the first deploy
+        generateValue: true
+      - key: DB_SYNC
+        value: "true"
+      - key: VOTE_CUTOFF_TIME
+        value: "22:00"
+      - key: ADMIN_REMINDER_TIME
+        value: "18:05"
+      - key: CUSTOMER_REMINDER_TIME
+        value: "21:00"
+      - key: BILL_PUBLISH_TIME
+        value: "18:00"

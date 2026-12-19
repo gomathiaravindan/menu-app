@@ -1,10 +1,11 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/auth';
 import { ParseMonthPipe } from '../common/pipes';
 import { zonedParts } from '../common/time';
 import { UserRole } from '../entities';
 import { BillsService } from './bills.service';
+import { BillDetailsDto } from './bill-details.dto';
 
 export class BillLineDto {
   @ApiProperty() userId: string;
@@ -38,6 +39,17 @@ export class AdminBillsController {
   @ApiOkResponse({ type: MonthBillsDto })
   forMonth(@Query('month', ParseMonthPipe) month?: string): Promise<MonthBillsDto> {
     return this.bills.forMonth(month ?? zonedParts().month);
+  }
+
+  @Get('bills/:userId/details')
+  @ApiOperation({ summary: "One customer's bill for a month, day by day: each meal they said yes to and its price" })
+  @ApiQuery({ name: 'month', required: false, example: '2026-12', description: 'Defaults to the current month' })
+  @ApiOkResponse({ type: BillDetailsDto })
+  details(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query('month', ParseMonthPipe) month?: string,
+  ): Promise<BillDetailsDto> {
+    return this.bills.details(userId, month ?? zonedParts().month);
   }
 
   @Get('top-customers')

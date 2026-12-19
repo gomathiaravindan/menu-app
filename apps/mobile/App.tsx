@@ -7,11 +7,13 @@ import { setUpReminders, stopReminders } from './src/notifications';
 import { BillsScreen } from './src/screens/BillsScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MenuScreen } from './src/screens/MenuScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RemindersScreen } from './src/screens/RemindersScreen';
-import { styles } from './src/styles';
+import { colors, styles } from './src/styles';
 
-const TABS = ['Menu', 'Reminders', 'Bills'] as const;
+const TABS = ['Menu', 'Reminders', 'Bills', 'Profile'] as const;
 type Tab = (typeof TABS)[number];
+const TAB_ICON: Record<Tab, string> = { Menu: '🍛', Reminders: '🔔', Bills: '🧾', Profile: '👤' };
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -33,6 +35,7 @@ export default function App() {
   const logout = useCallback(async () => {
     await stopReminders();
     await saveToken(null);
+    setTab('Menu');
     setLoggedIn(false);
   }, []);
 
@@ -52,17 +55,20 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.screen}>
-        <StatusBar style="dark" />
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={[styles.screen, loggedIn && { backgroundColor: colors.headerFrom }]}
+      >
+        <StatusBar style={loggedIn ? 'light' : 'dark'} />
         {!loggedIn ? (
           <LoginScreen onLoggedIn={() => setLoggedIn(true)} />
         ) : (
           <>
             <View style={styles.header}>
-              <Text style={styles.title}>{tab}</Text>
-              <Pressable onPress={logout}>
-                <Text style={styles.link}>Log out</Text>
-              </Pressable>
+              <View>
+                <Text style={styles.brand}>👩‍🍳 PARVATHI'S KITCHEN</Text>
+                <Text style={styles.headerTitle}>{tab}</Text>
+              </View>
             </View>
             {error && (
               <View style={styles.banner}>
@@ -73,14 +79,16 @@ export default function App() {
               {tab === 'Menu' && <MenuScreen onError={onError} />}
               {tab === 'Reminders' && <RemindersScreen onError={onError} />}
               {tab === 'Bills' && <BillsScreen onError={onError} />}
+              {tab === 'Profile' && <ProfileScreen onError={onError} onLogout={logout} />}
             </View>
-            <View style={styles.tabs}>
+            <SafeAreaView edges={['bottom']} style={styles.tabs}>
               {TABS.map((t) => (
                 <Pressable key={t} style={styles.tab} onPress={() => setTab(t)}>
+                  <Text style={[styles.tabIcon, t === tab && styles.tabIconActive]}>{TAB_ICON[t]}</Text>
                   <Text style={[styles.tabText, t === tab && styles.tabTextActive]}>{t}</Text>
                 </Pressable>
               ))}
-            </View>
+            </SafeAreaView>
           </>
         )}
       </SafeAreaView>

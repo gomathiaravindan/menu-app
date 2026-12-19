@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { api, getToken, setToken } from './api';
+import { Chef } from './Chef';
 import { BillsPage } from './pages/BillsPage';
+import { DishesPage } from './pages/DishesPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { LoginPage } from './pages/LoginPage';
 import { MenuPage } from './pages/MenuPage';
+import { MonthPage } from './pages/MonthPage';
 import { RemindersPage } from './pages/RemindersPage';
+import { VotesPage } from './pages/VotesPage';
 
-const TABS = ['Menu', 'Customers', 'Bills', 'Reminders'] as const;
+const TABS = ['Menu', 'Dishes', 'Votes', 'Month', 'Customers', 'Bills', 'Reminders'] as const;
 type Tab = (typeof TABS)[number];
 
 export function App() {
   const [loggedIn, setLoggedIn] = useState<boolean>(getToken() !== null);
   const [tab, setTab] = useState<Tab>('Menu');
   const [unread, setUnread] = useState(0);
+  const [menuDate, setMenuDate] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -38,7 +43,10 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <strong>Menu Admin</strong>
+        <strong className="brand">
+          <Chef size={34} />
+          Parvathi's Kitchen
+        </strong>
         <nav>
           {TABS.map((t) => (
             <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>
@@ -52,7 +60,18 @@ export function App() {
         </button>
       </header>
       <main>
-        {tab === 'Menu' && <MenuPage onAuthError={logout} />}
+        {tab === 'Menu' && <MenuPage key={menuDate} onAuthError={logout} initialDate={menuDate} />}
+        {tab === 'Dishes' && <DishesPage onAuthError={logout} />}
+        {tab === 'Votes' && <VotesPage onAuthError={logout} />}
+        {tab === 'Month' && (
+          <MonthPage
+            onAuthError={logout}
+            onOpenDay={(date) => {
+              setMenuDate(date);
+              setTab('Menu');
+            }}
+          />
+        )}
         {tab === 'Customers' && <CustomersPage onAuthError={logout} />}
         {tab === 'Bills' && <BillsPage onAuthError={logout} />}
         {tab === 'Reminders' && (
