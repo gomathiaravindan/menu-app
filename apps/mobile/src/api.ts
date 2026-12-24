@@ -48,7 +48,10 @@ export interface MenuItem {
   pricing: Pricing;
   /** Pieces in a set, for per_set dishes */
   setSize: number | null;
+  /** Needs an answer on yes: a count, or 1/0 for a yes/no side dish */
   countEnabled: boolean;
+  /** Lunch side dish answered yes (1) or no (0); no takes its price off. Missing on older servers. */
+  choice?: boolean;
 }
 /** menuItemId -> how many */
 export type Counts = Record<string, number>;
@@ -57,11 +60,17 @@ export interface MyMeal {
   items: MenuItem[];
   myVote: boolean | null;
   myCounts: Counts;
+  votingOpen: boolean;
+  /** "10:00 PM the night before" or "6:00 PM on the day" */
+  closesAt: string;
 }
-/** What a meal costs with these counts: fixed dishes once, per-piece dishes × count. */
+/** What a meal costs with these counts: fixed dishes once, per-piece dishes × count, minus side dishes said no to. */
 export function mealTotal(items: MenuItem[], counts: Counts, fallback: number): number {
   if (items.length === 0) return fallback;
-  return items.reduce((sum, i) => sum + (chargedByCount(i.pricing) ? i.price * (counts[i.id] ?? 0) : i.price), 0);
+  return items.reduce((sum, i) => {
+    if (chargedByCount(i.pricing)) return sum + i.price * (counts[i.id] ?? 0);
+    return i.choice && counts[i.id] === 0 ? sum : sum + i.price;
+  }, 0);
 }
 /** Names of counted dishes with no number yet. */
 export function missingCounts(items: MenuItem[], counts: Counts): string[] {
@@ -156,7 +165,7 @@ export const api = {
   login: (phone: string, password: string) => request<LoginResult>('POST', '/auth/login', { phone, password }),
   menus: () => request<MyDay[]>('GET', '/me/menus'),
   vote: (menuId: string, yes: boolean, counts?: Counts) =>
-    request<MyMeal & { votingOpen: boolean }>('PUT', `/me/menus/${menuId}/vote`, yes ? { yes, counts: counts ?? {} } : { yes }),
+    request<MyMeal>('PUT', `/me/menus/${menuId}/vote`, yes ? { yes, counts: counts ?? {} } : { yes }),
   profile: () => request<Profile>('GET', '/me/profile'),
   setMeals: (meals: Meal[]) => request<{ meals: Meal[] }>('PUT', '/me/meals', { meals }),
   changePassword: (currentPassword: string, newPassword: string) =>

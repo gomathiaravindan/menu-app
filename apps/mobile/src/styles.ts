@@ -191,5 +191,18 @@ export const styles = StyleSheet.create({
   stepValue: { minWidth: 26, textAlign: 'center', fontSize: 16, fontWeight: '700', color: colors.text },
   stepBlank: { color: colors.red },
   warn: { fontSize: 13, color: '#b26a00', fontWeight: '600' },
+  sidePills: { flexDirection: 'row', gap: 6 },
+  sidePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  sidePillYes: { backgroundColor: colors.green, borderColor: colors.green },
+  sidePillNo: { backgroundColor: colors.red, borderColor: colors.red },
+  sidePillText: { fontSize: 13, fontWeight: '700', color: colors.soft },
+  sidePillTextOn: { color: '#fff' },
   saveCounts: { backgroundColor: colors.primary, borderRadius: 10, paddingVertical: 8, alignItems: 'center' },
 });

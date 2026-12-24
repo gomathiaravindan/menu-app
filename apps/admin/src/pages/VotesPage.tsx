@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react';
-import { api, countLabel, DaySummary, isWeekend, Meal, MEAL_ICON, MEAL_LABEL, MEALS, Person, shortDate, todayIST } from '../api';
+import {
+  api,
+  countLabel,
+  DaySummary,
+  isWeekend,
+  Meal,
+  MEAL_ICON,
+  MEAL_LABEL,
+  MEALS,
+  Person,
+  shortDate,
+  todayIST,
+} from '../api';
 import { useApi } from './useApi';
 
 type Answer = 'yes' | 'no' | 'none';
@@ -37,7 +49,7 @@ function customerRows(day: DaySummary): CustomerRow[] {
         ? null
         : counted
             .filter((i) => (p.counts[i.id] ?? 0) > 0)
-            .map((i) => countLabel(i, p.counts[i.id]!))
+            .map((i) => (i.choice ? i.name : countLabel(i, p.counts[i.id]!)))
             .join(', ');
     });
     m.no.forEach((p) => add(p, m.menu.meal, 'no'));
@@ -54,11 +66,11 @@ export function VotesPage({ onAuthError }: { onAuthError: () => void }) {
     return isWeekend(tomorrow) ? shiftWeekday(tomorrow, 1) : tomorrow;
   });
   const weekend = isWeekend(date);
-  const { data: day, error, reload } = useApi<DaySummary | null>(
-    () => (weekend ? Promise.resolve(null) : api.day(date)),
-    [date],
-    onAuthError,
-  );
+  const {
+    data: day,
+    error,
+    reload,
+  } = useApi<DaySummary | null>(() => (weekend ? Promise.resolve(null) : api.day(date)), [date], onAuthError);
 
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
@@ -67,8 +79,12 @@ export function VotesPage({ onAuthError }: { onAuthError: () => void }) {
   const posted = MEALS.filter((meal) => day?.meals.some((m) => m.menu.meal === meal));
   const rows = day ? customerRows(day) : [];
   const count = (meal: Meal, answer: Answer) => rows.filter((r) => r.answers[meal] === answer).length;
+  // Only meals still open can be answered, so only those count towards the reminder.
+  const open = posted.filter((meal) => day?.mealsOpen[meal]);
   const pending = rows.filter((r) =>
-    posted.some((meal) => (r.answers[meal] ?? 'none') === 'none' || (r.answers[meal] === 'yes' && r.counts[meal] === null)),
+    open.some(
+      (meal) => (r.answers[meal] ?? 'none') === 'none' || (r.answers[meal] === 'yes' && r.counts[meal] === null),
+    ),
   );
 
   const remind = async () => {
@@ -99,11 +115,7 @@ export function VotesPage({ onAuthError }: { onAuthError: () => void }) {
           </button>
         </div>
         <div className="date-bar">
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
+          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
           <button className="link" onClick={reload}>
             Refresh
           </button>
@@ -114,7 +126,7 @@ export function VotesPage({ onAuthError }: { onAuthError: () => void }) {
         <div className="remind-bar">
           <p className="muted">
             {day.votingOpen
-              ? 'Voting is open until 10 PM the night before, so answers can still change. Customers who have not answered also get an automatic reminder at 9 PM.'
+              ? 'Breakfast and lunch can be answered until 10 PM the night before (automatic reminder at 9 PM); dinner until 6 PM on the day (reminder at 5:30 PM). Closed meals show final answers.'
               : 'Voting is closed. These are the final answers.'}
           </p>
           {day.votingOpen && posted.length > 0 && (
@@ -194,7 +206,9 @@ export function VotesPage({ onAuthError }: { onAuthError: () => void }) {
                 <strong>
                   {MEAL_ICON[m.menu.meal]} {MEAL_LABEL[m.menu.meal]}:
                 </strong>{' '}
-                {counted.map((i) => countLabel(i, i.total)).join(' · ')}
+                {counted
+                  .map((i) => (i.choice ? `${i.name} ${i.total} of ${m.yes.length}` : countLabel(i, i.total)))
+                  .join(' · ')}
               </p>
             );
           })}

@@ -24,5 +24,11 @@ services:
         value: "18:05"
       - key: CUSTOMER_REMINDER_TIME
         value: "21:00"
+      - key: DINNER_CUTOFF_TIME
+        value: "18:00"
+      - key: ADMIN_DINNER_REMINDER_TIME
+        value: "16:30"
+      - key: CUSTOMER_DINNER_REMINDER_TIME
+        value: "17:30"
       - key: BILL_PUBLISH_TIME
         value: "18:00"

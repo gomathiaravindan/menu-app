@@ -40,16 +40,17 @@ class MyMealDto {
   @ApiProperty({ type: [MenuItemDto], description: 'Dishes in this meal; counted ones need a number on yes' })
   items: MenuItemDto[];
   @ApiPropertyOptional({ type: Boolean, nullable: true, description: 'null if not voted yet' }) myVote: boolean | null;
-  @ApiProperty({ description: 'menuItemId -> my count', example: { 'menu-item-id': 3 } }) myCounts: Record<string, number>;
+  @ApiProperty({ description: 'menuItemId -> my count (1/0 for a yes/no side dish)', example: { 'menu-item-id': 3 } })
+  myCounts: Record<string, number>;
+  @ApiProperty() votingOpen: boolean;
+  @ApiProperty({ example: '6:00 PM on the day' }) closesAt: string;
 }
 
-export class MyVoteDto extends MyMealDto {
-  @ApiProperty() votingOpen: boolean;
-}
+export class MyVoteDto extends MyMealDto {}
 
 export class MyDayDto {
   @ApiProperty({ example: '2026-12-15' }) date: string;
-  @ApiProperty() votingOpen: boolean;
+  @ApiProperty({ description: 'True while any meal of the day is open' }) votingOpen: boolean;
   @ApiProperty({ type: [MyMealDto], description: 'Posted meals, breakfast first' }) meals: MyMealDto[];
 }
 

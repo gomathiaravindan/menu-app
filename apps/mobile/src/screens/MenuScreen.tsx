@@ -71,14 +71,12 @@ export function MenuScreen({ onError }: { onError: (e: unknown) => void }) {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>{prettyDate(day.date)}</Text>
           {day.meals.map((m) => (
-            <MealCard key={m.menu.id} meal={m} open={day.votingOpen} onVote={vote} />
+            <MealCard key={m.menu.id} meal={m} open={m.votingOpen ?? day.votingOpen} onVote={vote} />
           ))}
           <Text style={styles.muted}>
             {!day.votingOpen
-              ? 'Answers for this day closed at 10 PM the night before.'
-              : day.meals.some((m) => m.myVote === null)
-                ? 'Please mark yes or no for each meal before 10 PM the night before.'
-                : 'You can change your answers until 10 PM the night before.'}
+              ? 'Answers for this day have closed.'
+              : 'Breakfast and lunch can be answered until 10 PM the night before; dinner until 6 PM on the day.'}
           </Text>
         </View>
       )}
@@ -105,6 +103,8 @@ function MealCard({
   const changed = JSON.stringify(counts) !== savedKey;
   const total = mealTotal(meal.items, counts, meal.menu.price);
   const hasPerPiece = meal.items.some((i) => chargedByCount(i.pricing));
+
+  const pick = (item: MenuItem, wants: boolean) => setCounts((c) => ({ ...c, [item.id]: wants ? 1 : 0 }));
 
   const step = (item: MenuItem, by: number) =>
     setCounts((c) => {
@@ -143,7 +143,23 @@ function MealCard({
                     )}
                     {item.pricing === 'fixed' && item.group !== 'side' && <Text style={styles.muted}> {rupees(item.price)}</Text>}
                   </Text>
-                  {item.countEnabled && (
+                  {item.choice ? (
+                    <View style={styles.sidePills}>
+                      {([true, false] as const).map((wants) => {
+                        const on = counts[item.id] === (wants ? 1 : 0);
+                        return (
+                          <Pressable
+                            key={String(wants)}
+                            style={[styles.sidePill, on && (wants ? styles.sidePillYes : styles.sidePillNo)]}
+                            disabled={!open}
+                            onPress={() => pick(item, wants)}
+                          >
+                            <Text style={[styles.sidePillText, on && styles.sidePillTextOn]}>{wants ? 'Yes' : 'No'}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : item.countEnabled && (
                     <View style={styles.stepper}>
                       <Pressable style={styles.stepBtn} disabled={!open} onPress={() => step(item, -1)}>
                         <Text style={styles.stepBtnText}>−</Text>
@@ -164,7 +180,7 @@ function MealCard({
       )}
 
       {open && counted && missing.length > 0 && (
-        <Text style={styles.warn}>How many? Set a count for: {missing.join(', ')}</Text>
+        <Text style={styles.warn}>Please answer: {missing.join(', ')}</Text>
       )}
 
       <View style={styles.row}>
@@ -191,14 +207,14 @@ function MealCard({
       {!open && (
         <Text style={styles.muted}>
           {meal.myVote === null
-            ? 'Voting closed at 10 PM last night. You did not answer this meal.'
+            ? `Voting closed at ${meal.closesAt ?? '10:00 PM the night before'}. You did not answer this meal.`
             : `Voting closed. You said ${meal.myVote ? 'yes' : 'no'}.`}
         </Text>
       )}
 
       {open && meal.myVote === true && changed && missing.length === 0 && (
         <Pressable style={styles.saveCounts} onPress={() => onVote(meal, true, counts)}>
-          <Text style={styles.buttonText}>Save counts</Text>
+          <Text style={styles.buttonText}>Save changes</Text>
         </Pressable>
       )}
     </View>

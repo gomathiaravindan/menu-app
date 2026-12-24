@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import {
+  isSideChoice,
   api,
   chargedByCount,
   Dish,
@@ -72,19 +73,22 @@ export function DishesPage({ onAuthError }: { onAuthError: () => void }) {
                                 {PRICING_LABEL[d.pricing]}
                               </span>
                             </td>
-                            <td>{d.countEnabled ? 'Asks for count' : <span className="muted">No count</span>}</td>
+                            <td>
+                              {isSideChoice(d.meal, d) ? (
+                                'Asks yes/no'
+                              ) : d.countEnabled ? (
+                                'Asks for count'
+                              ) : (
+                                <span className="muted">No count</span>
+                              )}
+                            </td>
                             <td className="row-actions">
                               <button className="link" onClick={() => setEditing(d)}>
                                 Edit
                               </button>
                               <button
                                 className="link"
-                                onClick={() =>
-                                  api
-                                    .updateDish(d.id, { active: !d.active })
-                                    .then(reload)
-                                    .catch(setError)
-                                }
+                                onClick={() => api.updateDish(d.id, { active: !d.active }).then(reload).catch(setError)}
                               >
                                 {d.active ? 'Hide' : 'Show'}
                               </button>
@@ -127,6 +131,7 @@ function DishForm(props: { editing: Dish | null; onDone: () => void; onError: (e
 
   const counted = chargedByCount(dish.pricing);
   const isMain = dish.group === 'main';
+  const yesNo = isSideChoice(dish.meal, dish);
   // Sets are for main dishes only: moving a set dish to another group makes it per piece.
   const setGroup = (group: DishGroup) =>
     set(group !== 'main' && dish.pricing === 'per_set' ? { group, pricing: 'per_piece', setSize: null } : { group });
@@ -135,8 +140,8 @@ function DishForm(props: { editing: Dish | null; onDone: () => void; onError: (e
     <form className="card" onSubmit={save}>
       <h2>{editing ? `Edit ${editing.name}` : 'Add a dish'}</h2>
       <p className="muted">
-        Set up each dish once. When posting a meal you tick the dishes served that day. Changing a price later does
-        not change menus already posted.
+        Set up each dish once. When posting a meal you tick the dishes served that day. Changing a price later does not
+        change menus already posted.
       </p>
       <div className="dish-form">
         <label>
@@ -208,24 +213,28 @@ function DishForm(props: { editing: Dish | null; onDone: () => void; onError: (e
             />
           </label>
         )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={counted || dish.countEnabled}
-            disabled={counted}
-            onChange={(e) => set({ countEnabled: e.target.checked })}
-          />
-          Ask customers how many
-        </label>
+        {!yesNo && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={counted || dish.countEnabled}
+              disabled={counted}
+              onChange={(e) => set({ countEnabled: e.target.checked })}
+            />
+            Ask customers how many
+          </label>
+        )}
       </div>
       <p className="muted small">
         {dish.pricing === 'per_piece'
           ? `Customers enter how many; they pay ${priceLabel(dish)} × count.`
           : dish.pricing === 'per_set'
             ? `Customers enter how many sets (${dish.setSize ?? 2} pieces each); they pay ${rupees(dish.price)} × sets.`
-          : dish.countEnabled
-            ? `Customers pay ${priceLabel(dish)} once and enter how many, so you know how much to make.`
-            : `Customers pay ${priceLabel(dish)} once when they say yes.`}
+            : yesNo
+              ? `Customers who eat lunch say yes or no to this side dish; a no takes ${priceLabel(dish)} off their lunch.`
+              : dish.countEnabled
+                ? `Customers pay ${priceLabel(dish)} once and enter how many, so you know how much to make.`
+                : `Customers pay ${priceLabel(dish)} once when they say yes.`}
       </p>
       <div className="row">
         <button type="submit" disabled={!dish.name.trim()}>

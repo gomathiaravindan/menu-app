@@ -1,5 +1,23 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { api, chargedByCount, DaySummary, Dish, groupLabel, GROUPS, isWeekend, Meal, MEAL_ICON, MEAL_LABEL, MEALS, MealSummary, priceLabel, rupees, shortDate, todayIST } from '../api';
+import {
+  api,
+  chargedByCount,
+  DaySummary,
+  Dish,
+  groupLabel,
+  GROUPS,
+  isSideChoice,
+  isWeekend,
+  Meal,
+  MEAL_ICON,
+  MEAL_LABEL,
+  MEALS,
+  MealSummary,
+  priceLabel,
+  rupees,
+  shortDate,
+  todayIST,
+} from '../api';
 import chef from '../assets/chef.png';
 import { DayStrip } from './DayStrip';
 import { useApi } from './useApi';
@@ -10,11 +28,12 @@ export function MenuPage({ onAuthError, initialDate }: { onAuthError: () => void
   // Bumped after a meal is posted or removed, so the day strip refreshes its posted icons.
   const [version, setVersion] = useState(0);
 
-  const { data: day, error, setError, reload } = useApi<DaySummary | null>(
-    () => (weekend ? Promise.resolve(null) : api.day(date)),
-    [date],
-    onAuthError,
-  );
+  const {
+    data: day,
+    error,
+    setError,
+    reload,
+  } = useApi<DaySummary | null>(() => (weekend ? Promise.resolve(null) : api.day(date)), [date], onAuthError);
   const { data: dishes } = useApi<Dish[]>(() => api.dishes(), [], onAuthError);
 
   const isPast = date < todayIST();
@@ -25,24 +44,25 @@ export function MenuPage({ onAuthError, initialDate }: { onAuthError: () => void
         <img className="chef-img" src={chef} alt="Parvathi's Kitchen chef" width={190} height={190} />
         <div>
           <p className="eyebrow">Parvathi's Kitchen</p>
-          <h1>What's cooking {date === todayIST(1) ? 'tomorrow' : date === todayIST() ? 'today' : `on ${shortDate(date)}`}?</h1>
-          <p>Tick the dishes for breakfast, lunch and dinner, then watch the yes votes and counts come in on the Votes tab.</p>
+          <h1>
+            What's cooking {date === todayIST(1) ? 'tomorrow' : date === todayIST() ? 'today' : `on ${shortDate(date)}`}
+            ?
+          </h1>
+          <p>
+            Tick the dishes for breakfast, lunch and dinner, then watch the yes votes and counts come in on the Votes
+            tab.
+          </p>
         </div>
       </section>
       <section className="card">
         <h2>Post menu</h2>
         <p className="muted">
-          Post tomorrow's breakfast, lunch and dinner between 5 and 6 PM. If nothing is posted by 6:05 PM you get a
-          reminder. There are no meals on Saturday and Sunday. See who is eating on the Votes tab.
+          Post tomorrow's breakfast and lunch by 6 PM: answers close at 10 PM that night, and you get a reminder at 6:05
+          PM if neither is posted. Dinner can be posted on the day itself: answers close at 6 PM, with a reminder at
+          4:30 PM if it isn't posted. A meal locks once its answers close. No meals on Saturday and Sunday.
         </p>
         <DayStrip date={date} onPick={setDate} version={version} />
         {weekend && <p className="muted">No meals on weekends.</p>}
-        {day && !weekend && !isPast && !day.votingOpen && (
-          <p className="closed-note">
-            ⏰ Voting for {shortDate(date)} closed at 10 PM the night before, so customers can no longer say yes or no
-            for it. Post menus for tomorrow or later to collect answers.
-          </p>
-        )}
         {error && <p className="error">{error}</p>}
       </section>
 
@@ -55,7 +75,8 @@ export function MenuPage({ onAuthError, initialDate }: { onAuthError: () => void
               meal={meal}
               summary={day.meals.find((m) => m.menu.meal === meal)}
               dishes={dishes}
-              readOnly={isPast}
+              readOnly={isPast || !day.mealsOpen[meal]}
+              closed={!isPast && !day.mealsOpen[meal]}
               onChanged={() => {
                 reload();
                 setVersion((v) => v + 1);
@@ -75,10 +96,12 @@ function MealCard(props: {
   summary: MealSummary | undefined;
   dishes: Dish[];
   readOnly: boolean;
+  /** Answers have closed (not just a past day): explain why the card is locked. */
+  closed: boolean;
   onChanged: () => void;
   onError: (e: unknown) => void;
 }) {
-  const { date, meal, summary, dishes, readOnly, onChanged, onError } = props;
+  const { date, meal, summary, dishes, readOnly, closed, onChanged, onError } = props;
   const posted = (summary?.items ?? []).map((i) => i.dishId).filter((id): id is string => id !== null);
   const postedKey = posted.join(',');
   const [ticked, setTicked] = useState<Set<string>>(new Set(posted));
@@ -141,6 +164,13 @@ function MealCard(props: {
         <span className={summary ? 'pill posted' : 'pill'}>{summary ? 'Posted' : 'Not posted'}</span>
       </div>
 
+      {closed && (
+        <p className="closed-note">
+          🔒 {label} for {shortDate(date)} closed at {meal === 'dinner' ? '6 PM on the day' : '10 PM the night before'},
+          so it can no longer be posted or changed.
+        </p>
+      )}
+
       {legacy && (
         <p className="muted small">
           Posted before dishes: “{summary.menu.items}” at {rupees(summary.menu.price)}. Pick dishes and update to
@@ -167,7 +197,7 @@ function MealCard(props: {
                         <span className="muted small">
                           {' '}
                           {priceLabel(d)}
-                          {d.countEnabled ? ' · count' : ''}
+                          {answerTag(meal, d)}
                         </span>
                         {!readOnly && (
                           <button
@@ -196,7 +226,7 @@ function MealCard(props: {
                     .map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} — {priceLabel(d)}
-                        {d.countEnabled ? ' · count' : ''}
+                        {answerTag(meal, d)}
                       </option>
                     ))}
                 </select>
@@ -209,7 +239,9 @@ function MealCard(props: {
       {ticked.size > 0 && (
         <p className="muted small">
           Fixed part {rupees(fixedTotal)}
-          {choices.some((d) => ticked.has(d.id) && chargedByCount(d.pricing)) ? ' + per-piece / per-set dishes × count' : ''}
+          {choices.some((d) => ticked.has(d.id) && chargedByCount(d.pricing))
+            ? ' + per-piece / per-set dishes × count'
+            : ''}
         </p>
       )}
 
@@ -229,6 +261,10 @@ function MealCard(props: {
     </form>
   );
 }
+
+/** What customers are asked about a dish: a yes/no for lunch side dishes, else a count when switched on. */
+const answerTag = (meal: Meal, d: Dish): string =>
+  isSideChoice(meal, d) ? ' · yes/no' : d.countEnabled ? ' · count' : '';
 
 /** Tomorrow, or the Monday after when tomorrow is a weekend. */
 function nextMealDay(): string {

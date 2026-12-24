@@ -2,8 +2,8 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, MoreThanOrEqual, Repository } from 'typeorm';
-import { addDays, formatTime, isVotingOpen, isWeekend, monthRange, parseTime, zonedParts } from '../common/time';
-import { groupsFor, missingCounts } from '../dishes/rules';
+import { addDays, closingText, isVotingOpen, isWeekend, monthRange, parseTime, VoteCutoffs, zonedParts } from '../common/time';
+import { groupsFor, missingCounts, withAnswers } from '../dishes/rules';
 import { subscribes } from '../subscriptions/rules';
 import { byMealOrder, Dish, MEAL_ORDER, MealType, Menu, MenuItem, Pricing, User, UserRole, Vote, VoteCount } from '../entities';
 
@@ -19,8 +19,13 @@ export interface ItemTotal {
   pricing: Pricing;
   setSize: number | null;
   countEnabled: boolean;
+  /** A lunch side dish answered yes (1) or no (0); total is how many said yes. */
+  choice: boolean;
   total: number;
 }
+
+/** A posted dish as customers answer it: lunch side dishes are a yes/no choice. */
+export type AnsweredItem = MenuItem & { choice: boolean };
 
 export interface YesPerson extends Person {
   /** menuItemId -> count, for counted dishes */
@@ -31,6 +36,9 @@ export interface YesPerson extends Person {
 
 export interface MealSummary {
   menu: Menu;
+  votingOpen: boolean;
+  /** "10:00 PM the night before" or "6:00 PM on the day" */
+  closesAt: string;
   items: ItemTotal[];
   yes: YesPerson[];
   no: Person[];
@@ -40,7 +48,10 @@ export interface MealSummary {
 export interface DaySummary {
   date: string;
   weekend: boolean;
+  /** True while any meal of the day can still be answered. */
   votingOpen: boolean;
+  /** Per meal, posted or not: whether it can still be posted, changed and answered. */
+  mealsOpen: Record<MealType, boolean>;
   meals: MealSummary[];
 }
 
@@ -64,23 +75,26 @@ export interface MonthDay {
 
 export interface MyMeal {
   menu: Menu;
-  items: MenuItem[];
+  items: AnsweredItem[];
   myVote: boolean | null;
   myCounts: Record<string, number>;
+  votingOpen: boolean;
+  closesAt: string;
 }
 
 export interface MyDay {
   date: string;
+  /** True while any meal shown for the day can still be answered (kept for older app versions). */
   votingOpen: boolean;
   meals: MyMeal[];
 }
 
-export interface MyVote extends MyMeal {
-  votingOpen: boolean;
-}
+export type MyVote = MyMeal;
 
 /** How many upcoming days with meals the customer app shows. */
 const UPCOMING_DAYS = 5;
+
+const MEAL_LABEL: Record<MealType, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
 
 const byPosition = (a: MenuItem, b: MenuItem) => a.position - b.position;
 
@@ -96,9 +110,28 @@ export class MenusService {
     @InjectRepository(VoteCount) private readonly countRepo: Repository<VoteCount>,
   ) {}
 
-  /** Voting for a day's meals closes at this time (HH:MM, IST) the evening before. */
-  get cutoffTime(): string {
-    return parseTime(this.config.get<string>('VOTE_CUTOFF_TIME'), '22:00');
+  /** Breakfast and lunch close at VOTE_CUTOFF_TIME the evening before; dinner at DINNER_CUTOFF_TIME on its day. */
+  get cutoffs(): VoteCutoffs {
+    return {
+      evening: parseTime(this.config.get<string>('VOTE_CUTOFF_TIME'), '22:00'),
+      dinner: parseTime(this.config.get<string>('DINNER_CUTOFF_TIME'), '18:00'),
+    };
+  }
+
+  /** Whether a meal on a date can still be posted, changed and answered. */
+  isOpen(date: string, meal: MealType): boolean {
+    return isVotingOpen(date, meal, this.cutoffs);
+  }
+
+  closesAt(meal: MealType): string {
+    return closingText(meal, this.cutoffs);
+  }
+
+  /** Refuses changes to a meal whose voting has closed: customers have already answered it. */
+  private assertOpen(date: string, meal: MealType): void {
+    if (!this.isOpen(date, meal)) {
+      throw new BadRequestException(`${MEAL_LABEL[meal]} for ${date} closed at ${this.closesAt(meal)}`);
+    }
   }
 
   /**
@@ -113,6 +146,7 @@ export class MenusService {
     if (isWeekend(date)) {
       throw new BadRequestException('No meals on weekends');
     }
+    this.assertOpen(date, meal);
     const wanted = [...new Set(dishIds)];
     if (wanted.length === 0) {
       throw new BadRequestException('Tick at least one dish');
@@ -160,6 +194,7 @@ export class MenusService {
     if (date < zonedParts().date) {
       throw new BadRequestException('Cannot delete a menu for a past date');
     }
+    this.assertOpen(date, meal);
     const result = await this.menus.delete({ date, meal });
     if (!result.affected) {
       throw new NotFoundException('No menu for that meal');
@@ -175,12 +210,13 @@ export class MenusService {
     return this.users.find({ where: { role: UserRole.Customer, active: true }, order: { name: 'ASC' } });
   }
 
-  /** Dishes of the given meals, grouped by menu id, in posted order. */
-  private async itemsByMenu(menuIds: string[]): Promise<Map<string, MenuItem[]>> {
-    const rows = menuIds.length ? await this.itemRepo.find({ where: { menuId: In(menuIds) } }) : [];
+  /** Dishes of the given meals as customers answer them, grouped by menu id, in posted order. */
+  private async itemsByMenu(menus: Menu[]): Promise<Map<string, AnsweredItem[]>> {
+    const mealOf = new Map(menus.map((m) => [m.id, m.meal]));
+    const rows = menus.length ? await this.itemRepo.find({ where: { menuId: In(menus.map((m) => m.id)) } }) : [];
     const map = new Map<string, MenuItem[]>();
     for (const row of rows.sort(byPosition)) map.set(row.menuId, [...(map.get(row.menuId) ?? []), row]);
-    return map;
+    return new Map([...map].map(([menuId, items]) => [menuId, withAnswers(mealOf.get(menuId)!, items)]));
   }
 
   /** userId -> (menuItemId -> count) for the given dishes. */
@@ -198,7 +234,7 @@ export class MenusService {
     const menuIds = menus.map((m) => m.id);
     const [votes, itemsBy] = await Promise.all([
       menuIds.length ? this.votes.find({ where: { menuId: In(menuIds) } }) : Promise.resolve([]),
-      this.itemsByMenu(menuIds),
+      this.itemsByMenu(menus),
     ]);
     const allItems = [...itemsBy.values()].flat();
     const counts = await this.countsByUser(allItems.map((i) => i.id));
@@ -206,7 +242,8 @@ export class MenusService {
     return {
       date,
       weekend: isWeekend(date),
-      votingOpen: isVotingOpen(date, this.cutoffTime),
+      votingOpen: MEAL_ORDER.some((meal) => this.isOpen(date, meal)),
+      mealsOpen: Object.fromEntries(MEAL_ORDER.map((meal) => [meal, this.isOpen(date, meal)])) as Record<MealType, boolean>,
       meals: menus.map((menu) => {
         const items = itemsBy.get(menu.id) ?? [];
         const byUser = new Map(votes.filter((v) => v.menuId === menu.id).map((v) => [v.userId, v.yes]));
@@ -221,6 +258,8 @@ export class MenusService {
           });
         return {
           menu,
+          votingOpen: this.isOpen(date, menu.meal),
+          closesAt: this.closesAt(menu.meal),
           items: items.map((i) => ({
             id: i.id,
             dishId: i.dishId,
@@ -230,6 +269,7 @@ export class MenusService {
             pricing: i.pricing,
             setSize: i.setSize,
             countEnabled: i.countEnabled,
+            choice: i.choice,
             total: yes.reduce((sum, p) => sum + (p.counts[i.id] ?? 0), 0),
           })),
           yes,
@@ -251,7 +291,7 @@ export class MenusService {
     const menuIds = menus.map((m) => m.id);
     const [votes, itemsBy] = await Promise.all([
       menuIds.length ? this.votes.find({ where: { menuId: In(menuIds) } }) : Promise.resolve([]),
-      this.itemsByMenu(menuIds),
+      this.itemsByMenu(menus),
     ]);
     const counted = [...itemsBy.values()].flat().filter((i) => i.countEnabled);
     const countsBy = await this.countsByUser(counted.map((i) => i.id));
@@ -299,27 +339,27 @@ export class MenusService {
     const ids = shown.map((m) => m.id);
     const [votes, itemsBy] = await Promise.all([
       ids.length ? this.votes.find({ where: { userId, menuId: In(ids) } }) : Promise.resolve([]),
-      this.itemsByMenu(ids),
+      this.itemsByMenu(shown),
     ]);
     const counts = (await this.countsByUser([...itemsBy.values()].flat().map((i) => i.id), userId)).get(userId) ?? {};
     const byMenu = new Map(votes.map((v) => [v.menuId, v.yes]));
-    return dates.map((date) => ({
-      date,
-      votingOpen: isVotingOpen(date, this.cutoffTime),
-      meals: shown
+    return dates.map((date) => {
+      const meals = shown
         .filter((m) => m.date === date)
         .sort(byMealOrder)
-        .map((menu) => this.myMeal(menu, itemsBy.get(menu.id) ?? [], byMenu.get(menu.id) ?? null, counts)),
-    }));
+        .map((menu) => this.myMeal(menu, itemsBy.get(menu.id) ?? [], byMenu.get(menu.id) ?? null, counts));
+      return { date, votingOpen: meals.some((m) => m.votingOpen), meals };
+    });
   }
 
-  private myMeal(menu: Menu, items: MenuItem[], myVote: boolean | null, counts: Record<string, number>): MyMeal {
+  private myMeal(menu: Menu, items: AnsweredItem[], myVote: boolean | null, counts: Record<string, number>): MyMeal {
     const myCounts = Object.fromEntries(items.filter((i) => i.id in counts).map((i) => [i.id, counts[i.id]]));
-    return { menu, items, myVote, myCounts };
+    return { menu, items, myVote, myCounts, votingOpen: this.isOpen(menu.date, menu.meal), closesAt: this.closesAt(menu.meal) };
   }
 
   /**
-   * Yes or no for one meal. Yes needs a count (0–50) for every counted dish; No clears the counts.
+   * Yes or no for one meal. Yes needs a count (0–50) for every counted dish and a yes (1) or no (0) for
+   * every lunch side dish; No clears them.
    */
   async vote(userId: string, menuId: string, yes: boolean, counts: Record<string, number> = {}): Promise<MyVote> {
     const menu = await this.menus.findOne({ where: { id: menuId } });
@@ -330,10 +370,10 @@ export class MenusService {
     if (!user || !subscribes(user, menu.meal)) {
       throw new ForbiddenException(`You are not subscribed to ${menu.meal}`);
     }
-    if (!isVotingOpen(menu.date, this.cutoffTime)) {
-      throw new BadRequestException(`Voting for this meal closed at ${formatTime(this.cutoffTime)} the night before`);
+    if (!this.isOpen(menu.date, menu.meal)) {
+      throw new BadRequestException(`Voting for ${menu.meal} closed at ${this.closesAt(menu.meal)}`);
     }
-    const items = (await this.itemsByMenu([menu.id])).get(menu.id) ?? [];
+    const items = (await this.itemsByMenu([menu])).get(menu.id) ?? [];
     const counted = items.filter((i) => i.countEnabled);
     if (yes) {
       const missing = missingCounts(items, counts);
@@ -353,6 +393,6 @@ export class MenusService {
       }
     }
     const mine = yes ? Object.fromEntries(counted.map((i) => [i.id, counts[i.id]])) : {};
-    return { ...this.myMeal(menu, items, yes, mine), votingOpen: true };
+    return this.myMeal(menu, items, yes, mine);
   }
 }

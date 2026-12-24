@@ -39,6 +39,10 @@ export const priceLabel = (d: { price: number; pricing: Pricing; setSize?: numbe
 export const countLabel = (i: { name: string; pricing: Pricing }, n: number): string =>
   `${i.name} ${n}${i.pricing === 'per_set' ? (n === 1 ? ' set' : ' sets') : ''}`;
 
+/** Lunch side dishes that are not charged by count are asked yes or no; a no takes their price off. */
+export const isSideChoice = (meal: Meal, d: { group: DishGroup; pricing: Pricing }): boolean =>
+  meal === 'lunch' && d.group === 'side' && !chargedByCount(d.pricing);
+
 export interface Dish {
   id: string;
   meal: Meal;
@@ -60,7 +64,10 @@ export interface MenuItem {
   price: number;
   pricing: Pricing;
   setSize: number | null;
+  /** Needs an answer on yes: a count, or 1/0 for a yes/no side dish */
   countEnabled: boolean;
+  /** Lunch side dish answered yes (1) or no (0) */
+  choice: boolean;
 }
 export interface YesPerson extends Person {
   counts: Record<string, number>;
@@ -68,6 +75,9 @@ export interface YesPerson extends Person {
 }
 export interface MealSummary {
   menu: Menu;
+  votingOpen: boolean;
+  /** "10:00 PM the night before" or "6:00 PM on the day" */
+  closesAt: string;
   items: (MenuItem & { total: number })[];
   yes: YesPerson[];
   no: Person[];
@@ -76,7 +86,10 @@ export interface MealSummary {
 export interface DaySummary {
   date: string;
   weekend: boolean;
+  /** True while any meal of the day is open */
   votingOpen: boolean;
+  /** Per meal, posted or not: can it still be posted, changed and answered? */
+  mealsOpen: Record<Meal, boolean>;
   meals: MealSummary[];
 }
 export interface MonthMeal {

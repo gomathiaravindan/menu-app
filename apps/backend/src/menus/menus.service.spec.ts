@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
-import { addDays, zonedParts } from '../common/time';
+import { addDays, isWeekend, zonedParts } from '../common/time';
 import { Dish, MealType, Menu, MenuItem, User, Vote, VoteCount } from '../entities';
 import { MenusService } from './menus.service';
 
@@ -59,7 +59,20 @@ describe('MenusService rules', () => {
   });
 
   it('asks for at least one dish', async () => {
-    await expect(service().upsert(next(2), MealType.Lunch, [])).rejects.toThrow('Tick at least one dish');
+    await expect(service().upsert(addDays(next(2), 7), MealType.Lunch, [])).rejects.toThrow('Tick at least one dish');
+  });
+
+  it("refuses to post today's breakfast and lunch: they closed the night before", async () => {
+    const today = zonedParts().date;
+    if (isWeekend(today)) return;
+    await expect(service().upsert(today, MealType.Breakfast, ['x'])).rejects.toThrow(
+      `Breakfast for ${today} closed at 10:00 PM the night before`,
+    );
+    await expect(service().remove(today, MealType.Lunch)).rejects.toThrow('closed at 10:00 PM the night before');
+  });
+
+  it('lets dinner be posted a week ahead (reaches the dish check)', async () => {
+    await expect(service().upsert(addDays(next(3), 7), MealType.Dinner, [])).rejects.toThrow('Tick at least one dish');
   });
 
   it('refuses a vote on a meal the customer is not subscribed to', async () => {

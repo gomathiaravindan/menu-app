@@ -2,20 +2,28 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { BillsService } from '../bills/bills.service';
-import { addDays, APP_TIME_ZONE, formatTime, isLastDayOfMonth, isWeekend, parseTime, zonedParts } from '../common/time';
-import { Menu, User, UserRole } from '../entities';
+import { addDays, APP_TIME_ZONE, isLastDayOfMonth, isWeekend, parseTime, zonedParts } from '../common/time';
+import { MealType, Menu, User, UserRole } from '../entities';
 import { MenusService } from '../menus/menus.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { customersMissingAVote, finalCountMessage, voteReminderMessage } from './messages';
+import { customersMissingAVote, deadlineText, finalCountMessage, MEAL_LABEL, voteReminderMessage } from './messages';
+
+const EVENING_MEALS = [MealType.Breakfast, MealType.Lunch];
+const DINNER = [MealType.Dinner];
 
 /**
- * Runs every minute and does whatever is due at that time (IST). Menus are for the next day:
- * - ADMIN_REMINDER_TIME (18:05): remind admins if no meal is posted for tomorrow (weekdays only)
- * - CUSTOMER_REMINDER_TIME (21:00): remind customers who have not answered every meal posted for tomorrow
- * - VOTE_CUTOFF_TIME (22:00): voting closes; send admins the final count for each of tomorrow's meals
- * - BILL_PUBLISH_TIME (18:00) on the last day of the month: publish bills
+ * Runs every minute and does whatever is due at that time (IST).
+ * Dinner, for today:
+ * - ADMIN_DINNER_REMINDER_TIME (16:30): remind admins if today's dinner is not posted (weekdays only)
+ * - CUSTOMER_DINNER_REMINDER_TIME (17:30): remind customers who have not answered today's dinner
+ * - DINNER_CUTOFF_TIME (18:00): dinner voting closes; send admins its final count
+ * Breakfast and lunch, for tomorrow:
+ * - ADMIN_REMINDER_TIME (18:05): remind admins if neither is posted for tomorrow (weekdays only)
+ * - CUSTOMER_REMINDER_TIME (21:00): remind customers who have not answered them
+ * - VOTE_CUTOFF_TIME (22:00): voting closes; send admins the final count
+ * And BILL_PUBLISH_TIME (18:00) on the last day of the month: publish bills.
  */
 @Injectable()
 export class RemindersService {
@@ -43,9 +51,13 @@ export class RemindersService {
     const { date, month, time } = zonedParts(now);
     const tomorrow = addDays(date, 1);
     try {
-      if (time === this.setting('ADMIN_REMINDER_TIME', '18:05')) await this.remindAdminToPost(tomorrow);
-      if (time === this.setting('CUSTOMER_REMINDER_TIME', '21:00')) await this.remindCustomersToVote(tomorrow);
-      if (time === this.menus.cutoffTime) await this.sendFinalCount(tomorrow);
+      const { evening, dinner } = this.menus.cutoffs;
+      if (time === this.setting('ADMIN_DINNER_REMINDER_TIME', '16:30')) await this.remindAdminToPost(date, DINNER);
+      if (time === this.setting('CUSTOMER_DINNER_REMINDER_TIME', '17:30')) await this.remindCustomersToVote(date, DINNER);
+      if (time === dinner) await this.sendFinalCount(date, DINNER);
+      if (time === this.setting('ADMIN_REMINDER_TIME', '18:05')) await this.remindAdminToPost(tomorrow, EVENING_MEALS);
+      if (time === this.setting('CUSTOMER_REMINDER_TIME', '21:00')) await this.remindCustomersToVote(tomorrow, EVENING_MEALS);
+      if (time === evening) await this.sendFinalCount(tomorrow, EVENING_MEALS);
       if (time === this.setting('BILL_PUBLISH_TIME', '18:00') && isLastDayOfMonth(date)) await this.publishBills(month);
     } catch (error) {
       this.logger.error(`Reminder run failed: ${String(error)}`);
@@ -57,36 +69,46 @@ export class RemindersService {
     return admins.map((a) => a.id);
   }
 
-  async remindAdminToPost(date: string): Promise<void> {
+  /** Reminds admins when none of the given meals is posted for a weekday. */
+  async remindAdminToPost(date: string, meals: MealType[]): Promise<void> {
     if (isWeekend(date)) return;
-    if ((await this.menus.findForDate(date)).length > 0) return;
+    const posted = await this.menus.findForDate(date);
+    if (posted.some((m) => meals.includes(m.meal))) return;
+    const today = zonedParts().date;
+    const names = meals.map((m) => MEAL_LABEL[m].toLowerCase()).join(' or ');
+    const title = meals.includes(MealType.Dinner) && date === today ? "Tonight's dinner is not posted" : "Tomorrow's menu is not posted";
     await this.notifications.notify(
       await this.adminIds(),
-      "Tomorrow's menu is not posted",
-      `Customers cannot vote until you post breakfast, lunch or dinner for ${date}. Voting closes at ${formatTime(this.menus.cutoffTime)} tonight.`,
+      title,
+      `Customers cannot answer until you post ${names} for ${date}. Answers close at ${deadlineText(date, today, meals, this.menus.cutoffs)}.`,
     );
   }
 
   /**
-   * Reminds active customers who have not answered every meal posted for a date.
-   * Used at 9 PM for tomorrow, and when the admin presses "Send reminder". Returns how many were reminded.
+   * Reminds active customers who have not answered a meal of the date that is still open (only the given
+   * meals, when listed). Used at 5:30 PM for today's dinner, at 9 PM for tomorrow's breakfast and lunch,
+   * and when the admin presses "Send reminder". Returns how many were reminded.
    */
-  async remindCustomersToVote(date: string): Promise<number> {
-    const { meals } = await this.menus.daySummary(date);
+  async remindCustomersToVote(date: string, only?: MealType[]): Promise<number> {
+    const meals = (await this.menus.daySummary(date)).meals.filter(
+      (m) => m.votingOpen && (!only || only.includes(m.menu.meal)),
+    );
     if (meals.length === 0) return 0;
     const ids = customersMissingAVote(meals);
-    const tomorrow = addDays(zonedParts().date, 1);
-    const { title, body } = voteReminderMessage(date, tomorrow, meals, formatTime(this.menus.cutoffTime));
+    const today = zonedParts().date;
+    const deadline = deadlineText(date, today, meals.map((m) => m.menu.meal), this.menus.cutoffs);
+    const { title, body } = voteReminderMessage(date, today, meals, deadline);
     await this.notifications.notify(ids, title, body);
     return ids.length;
   }
 
-  async sendFinalCount(date: string): Promise<void> {
-    const { meals } = await this.menus.daySummary(date);
+  /** Sends admins the final count for the given meals of a date, once per meal. */
+  async sendFinalCount(date: string, only: MealType[]): Promise<void> {
+    const meals = (await this.menus.daySummary(date)).meals.filter((m) => only.includes(m.menu.meal));
     if (meals.length === 0 || meals.every((m) => m.menu.finalCountSent)) return;
     const { title, body } = finalCountMessage(date, meals);
     await this.notifications.notify(await this.adminIds(), title, body);
-    await this.menuRepo.update({ date }, { finalCountSent: true });
+    await this.menuRepo.update({ date, meal: In(only) }, { finalCountSent: true });
   }
 
   async publishBills(month: string): Promise<void> {

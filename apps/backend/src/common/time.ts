@@ -1,3 +1,5 @@
+import { MealType } from '../entities/menu.entity';
+
 export const APP_TIME_ZONE = 'Asia/Kolkata';
 
 interface ZonedParts {
@@ -56,17 +58,31 @@ export function formatTime(time: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** When voting closes (HH:MM, IST): breakfast and lunch the evening before, dinner on its own day. */
+export interface VoteCutoffs {
+  evening: string;
+  dinner: string;
+}
+
 /**
- * Voting for a day's menu closes at the cutoff time (IST) on the evening before.
- * Menus two or more days ahead are always open; today's menu is closed.
+ * Breakfast and lunch close at the evening cutoff the night before (today's are closed).
+ * Dinner stays open until the dinner cutoff on its own day, even when posted earlier.
  */
-export function isVotingOpen(menuDate: string, cutoffTime: string, now: Date = new Date()): boolean {
+export function isVotingOpen(menuDate: string, meal: MealType, cutoffs: VoteCutoffs, now: Date = new Date()): boolean {
   const { date, time } = zonedParts(now);
+  if (meal === MealType.Dinner) {
+    return menuDate > date || (menuDate === date && time < cutoffs.dinner);
+  }
   const tomorrow = addDays(date, 1);
   if (menuDate > tomorrow) {
     return true;
   }
-  return menuDate === tomorrow && time < cutoffTime;
+  return menuDate === tomorrow && time < cutoffs.evening;
+}
+
+/** "10:00 PM the night before" or, for dinner, "6:00 PM on the day". */
+export function closingText(meal: MealType, cutoffs: VoteCutoffs): string {
+  return meal === MealType.Dinner ? `${formatTime(cutoffs.dinner)} on the day` : `${formatTime(cutoffs.evening)} the night before`;
 }
 
 /** True for Saturday and Sunday. No meals are served on weekends. */

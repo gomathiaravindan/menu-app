@@ -51,7 +51,8 @@ export class MenuItemDto {
   @ApiProperty() price: number;
   @ApiProperty({ enum: Pricing }) pricing: Pricing;
   @ApiProperty({ type: Number, nullable: true, description: 'Pieces in a set, for per_set dishes' }) setSize: number | null;
-  @ApiProperty() countEnabled: boolean;
+  @ApiProperty({ description: 'Needs an answer on yes: a count, or 1/0 for a yes/no side dish' }) countEnabled: boolean;
+  @ApiProperty({ description: 'Lunch side dish answered yes (1) or no (0); no takes its price off' }) choice: boolean;
 }
 
 class ItemTotalDto extends MenuItemDto {
@@ -60,6 +61,8 @@ class ItemTotalDto extends MenuItemDto {
 
 class MealSummaryDto {
   @ApiProperty({ type: MenuDto }) menu: MenuDto;
+  @ApiProperty() votingOpen: boolean;
+  @ApiProperty({ example: '10:00 PM the night before' }) closesAt: string;
   @ApiProperty({ type: [ItemTotalDto] }) items: ItemTotalDto[];
   @ApiProperty({ type: [YesPersonDto] }) yes: YesPersonDto[];
   @ApiProperty({ type: [PersonDto] }) no: PersonDto[];
@@ -69,7 +72,9 @@ class MealSummaryDto {
 export class DaySummaryDto {
   @ApiProperty({ example: '2026-12-15' }) date: string;
   @ApiProperty() weekend: boolean;
-  @ApiProperty() votingOpen: boolean;
+  @ApiProperty({ description: 'True while any meal of the day is open' }) votingOpen: boolean;
+  @ApiProperty({ example: { breakfast: false, lunch: false, dinner: true }, description: 'Per meal, posted or not' })
+  mealsOpen: Record<MealType, boolean>;
   @ApiProperty({ type: [MealSummaryDto], description: 'Posted meals only, breakfast first' }) meals: MealSummaryDto[];
 }
 
@@ -96,7 +101,7 @@ export class MonthDayDto {
   @ApiProperty({ type: [MonthMealDto] }) meals: MonthMealDto[];
 }
 
-export const toItemDto = ({ id, dishId, name, group, price, pricing, setSize, countEnabled }: MenuItemDto): MenuItemDto => ({
+export const toItemDto = ({ id, dishId, name, group, price, pricing, setSize, countEnabled, choice }: MenuItemDto): MenuItemDto => ({
   id,
   dishId,
   name,
@@ -105,6 +110,7 @@ export const toItemDto = ({ id, dishId, name, group, price, pricing, setSize, co
   pricing,
   setSize: setSize ?? null,
   countEnabled,
+  choice,
 });
 
 export const toMenuDto = ({ id, date, meal, items, price }: Menu): MenuDto => ({ id, date, meal, items, price });

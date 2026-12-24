@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { monthRange } from '../common/time';
-import { billLines } from '../dishes/rules';
+import { billLines, withAnswers } from '../dishes/rules';
 import { Bill, MealType, MenuItem, Pricing, User, UserRole, VoteCount } from '../entities';
 import { BillDetails, groupBillDays } from './details';
 
@@ -52,13 +52,14 @@ export class BillsService {
       .groupBy('u.id')
       .getRawMany<RawLine>();
     const perPiece = await this.perPieceTotals(from, to);
+    const declined = await this.declinedSides(from, to);
     return rows
       .map((r) => ({
         userId: r.userId,
         name: r.name,
         phone: r.phone,
         meals: Number(r.meals),
-        amount: Number(r.amount) + (perPiece.get(r.userId) ?? 0),
+        amount: Number(r.amount) + (perPiece.get(r.userId) ?? 0) - (declined.get(r.userId) ?? 0),
       }))
       .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
   }
@@ -121,6 +122,29 @@ export class BillsService {
   }
 
   /**
+   * userId -> rupees to take off for lunch side dishes the customer said no to (count 0) on lunches they
+   * said yes to. The menu price includes every fixed dish; unanswered side dishes stay charged.
+   */
+  private async declinedSides(from: string, to: string): Promise<Map<string, number>> {
+    const rows = await this.users.manager
+      .createQueryBuilder()
+      .select('vc."userId"', 'userId')
+      .addSelect('SUM(mi.price)', 'amount')
+      .from('vote_counts', 'vc')
+      .innerJoin('menu_items', 'mi', 'mi.id = vc."menuItemId"')
+      .innerJoin('menus', 'm', 'm.id = mi."menuId"')
+      .innerJoin('votes', 'v', 'v."menuId" = m.id AND v."userId" = vc."userId" AND v.yes = true')
+      .where('vc.count = 0')
+      .andWhere('m.meal = :lunch', { lunch: MealType.Lunch })
+      .andWhere(`mi."group" = 'side'`)
+      .andWhere('mi.pricing NOT IN (:...counted)', { counted: [Pricing.PerPiece, Pricing.PerSet] })
+      .andWhere('m.date BETWEEN :from AND :to', { from, to })
+      .groupBy('vc."userId"')
+      .getRawMany<{ userId: string; amount: string }>();
+    return new Map(rows.map((r) => [r.userId, Number(r.amount)]));
+  }
+
+  /**
    * Day-by-day breakdown of one customer's meals in a month. Computed from votes, which always
    * matches a published bill: past meals cannot be edited or deleted and their voting is closed.
    */
@@ -151,7 +175,7 @@ export class BillsService {
         const mine = items.filter((i) => i.menuId === r.menuId);
         // Menus posted before dishes existed have no items: one fixed line at their stored price.
         const lines = mine.length
-          ? billLines(mine, countOf)
+          ? billLines(withAnswers(r.meal, mine), countOf)
           : [{ name: r.items, count: null, unitPrice: Number(r.price), amount: Number(r.price) }];
         return {
           date: r.date,

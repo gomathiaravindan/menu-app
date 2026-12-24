@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
-import { isVotingOpen, zonedParts } from '../common/time';
+import { zonedParts } from '../common/time';
 import { MealType, Menu, MenuItem, User, UserRole, Vote, VoteCount } from '../entities';
 import { MenusService } from '../menus/menus.service';
 import { normalizeMeals } from './rules';
@@ -39,7 +39,7 @@ export class SubscriptionsService {
 
   private async clearOpenAnswers(userId: string, meals: MealType[]): Promise<void> {
     const upcoming = await this.menus.find({ where: { meal: In(meals), date: MoreThanOrEqual(zonedParts().date) } });
-    const open = upcoming.filter((m) => isVotingOpen(m.date, this.menusService.cutoffTime)).map((m) => m.id);
+    const open = upcoming.filter((m) => this.menusService.isOpen(m.date, m.meal)).map((m) => m.id);
     if (open.length === 0) return;
     const itemIds = (await this.items.find({ where: { menuId: In(open) } })).map((i) => i.id);
     if (itemIds.length) await this.counts.delete({ userId, menuItemId: In(itemIds) });
